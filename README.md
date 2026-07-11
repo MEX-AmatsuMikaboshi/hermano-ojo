@@ -5,7 +5,7 @@ Claude Code. Se construye en 5 fases. Este README es el mapa maestro del proyect
 recorrido hecho, el estado actual y lo pendiente. El detalle de cada fase está en su
 propio documento (ver §Documentos).
 
-> **Última actualización:** 11/07/2026 (cierre de **Fase 1**, Sesión 5: capa cableada al loop + regla de trampas).
+> **Última actualización:** 11/07/2026 (**Fase 2 · Sesión 1**: ejecutor real de `file_op` + gate de confirmación operativo).
 > **Hardware objetivo:** laptop i5-8250U, 16 GB, **CPU-only** — la restricción que domina todas las decisiones.
 
 ---
@@ -105,14 +105,20 @@ hermano-ojo/
 │   ├── schema.py               # Pydantic Clasificacion — CONGELADO
 │   ├── clasificador.py         # clasificar() vía ollama.chat; prompt por HO_PROMPT_VERSION; num_predict:512
 │   ├── riesgo.py               # capa determinista formal
-│   └── cli.py                  # loop en vivo: cablea riesgo.aplicar + gate + observabilidad; MOTOR=gemma3:4b
+│   ├── config.py               # lista blanca de directorios + resolver_y_validar (Fase 2·S1)
+│   ├── ejecutor.py             # ejecuta file_op en Python puro dentro de la lista blanca (Fase 2·S1)
+│   ├── log.py                  # historial.jsonl append-only de toda orden (Fase 2·S1)
+│   └── cli.py                  # loop en vivo: clasifica→capa→[ejecuta|gate|clarifica]→log; MOTOR=gemma3:4b + v2
 ├── benchmark/
 │   ├── comandos.jsonl          # 50 casos anotados
 │   ├── correr.py               # harness; respaldo incremental parcial.json
 │   ├── lanzar_benchmark.py     # lanza correr.py desacoplado
 │   ├── test_riesgo.py          # prueba retroactiva de la capa (12/12 FN)
+│   ├── test_trampa.py          # regla de trampas (13/13 unit)
+│   ├── test_ejecutor.py        # ejecutor + lista blanca + gate (30/30) (Fase 2·S1)
 │   ├── capa_riesgo_prototipo.py# prototipo original (superado por router/riesgo.py)
 │   └── resultados/             # 6 corridas (JSON + logs)
+├── sandbox/                    # ÚNICO directorio permitido al ejecutor (área de trabajo; runtime)
 └── prompts/
     ├── clasificador_v1.md
     └── clasificador_v2.md      # EL APROBADO — iterar como v3, nunca in-place
@@ -130,8 +136,13 @@ hermano-ojo/
 HO_PROMPT_VERSION=v2 python lanzar_benchmark.py <modelo>
 # Log en vivo: resultados/corrida_en_vivo.log
 
-# Prueba de la capa determinista (retroactiva, no re-corre modelos)
-python benchmark/test_riesgo.py
+# Pruebas de la capa determinista y del ejecutor (no re-corren modelos)
+python benchmark/test_riesgo.py     # capa: 12/12 FN
+python benchmark/test_trampa.py     # regla de trampas: 13/13
+python benchmark/test_ejecutor.py   # ejecutor + lista blanca + gate: 30/30
+
+# Loop en vivo (interactivo; ejecuta file_op reales dentro de sandbox/)
+cd router && python cli.py
 ```
 
 Python 3.12: `C:\Users\gabri\AppData\Local\Programs\Python\Python312\python.exe`.
@@ -146,11 +157,20 @@ Corridas largas: desactivar suspensión (`powercfg /change standby-timeout-ac 0`
 
 Detalle: [`FASE1_SESION5.md`](FASE1_SESION5.md).
 
-## Pendiente (Fase 2 — ejecución real)
+### Fase 2 — Sesión 1 · 11/07/2026 (ejecución real de `file_op`)
 
-1. **Confirmar con el usuario el alcance de la Fase 2** (el plan maestro de las 5 fases lo tiene el usuario) antes de construir el ejecutor.
-2. **Ejecutor real de `file_op`** + **compuerta de confirmación** para `risk=destructivo` (hoy solo marcado GATEADA).
-3. **Delegación a Claude Code** para `intent=claude_code` y **resolución de `clarification_needed`** (loop de repregunta).
+- ✅ **Lista blanca** (`config.py`): el sandbox es el único directorio permitido; toda ruta se resuelve con `resolve()` y se valida ANTES de tocar disco (`..\` y rutas relativas no escapan).
+- ✅ **Ejecutor** (`ejecutor.py`) en Python puro: crear, listar, mover, copiar, renombrar, organizar por tipo. `borrar` solo vía gate confirmado. Acción no reconocida o ruta fuera de la lista blanca → **rechazada, 0 ejecución**.
+- ✅ **Gate de confirmación** (`cli.py`): `risk=destructivo` exige `si` literal por teclado (validado en código, **nunca** por el LLM); cualquier otra respuesta cancela. Sin auto-elevación ante ruta fuera de la lista blanca (ni con `si`).
+- ✅ **Historial** (`log.py`, `historial.jsonl` append-only): toda orden queda registrada (ejecutada / gateada-confirmada / gateada-cancelada / rechazada / clarificación).
+- ✅ **Motor fijado a v2**: `cli.py` fija `HO_PROMPT_VERSION=v2` (default del clasificador era v1) — el loop en vivo ya corre con el prompt decidido.
+- **Validación:** 30/30 unitarios + e2e real con gemma3:4b (organizar → ejecutada; borrar-todo → gate ambas ramas; ruta fuera → rechazada). Detalle: [`FASE2_SESION1.md`](FASE2_SESION1.md).
+
+## Pendiente (Fase 2 — Sesión 2 en adelante)
+
+1. **Delegación a Claude Code** para `intent=claude_code` (contrato de handoff) — Sesión 2.
+2. **Resolución de `clarification_needed`**: loop de repregunta → reclasificar con contexto.
+3. Ejecutor: resolución semántica de rutas en lenguaje natural (hoy `target` se trata como ruta relativa al sandbox); ampliar la lista blanca es decisión explícita del usuario.
 4. Limitaciones vivas: trampa #48 no recuperable (misma forma que orden legítima); anotación #18 pendiente.
 
 Handoff detallado de arranque: [`../HANDOFF_hermano-ojo_fase2.md`](../HANDOFF_hermano-ojo_fase2.md).

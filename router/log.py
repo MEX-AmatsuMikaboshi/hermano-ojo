@@ -1,0 +1,40 @@
+"""Registro append-only en JSONL de TODA orden procesada (historial.jsonl).
+
+Una línea JSON por orden: timestamp, texto original, clasificación final
+post-capa, estado del despacho y resultado o error. Append-only: nunca
+reescribe ni borra líneas previas.
+
+Estados posibles (contrato con el CLI):
+  ejecutada | gateada-confirmada | gateada-cancelada | rechazada | clarificación
+"""
+import json
+from datetime import datetime
+from pathlib import Path
+
+from config import HISTORIAL
+
+
+def registrar(texto, clasificacion_final, estado,
+              resultado=None, error=None, ruta=None) -> dict:
+    """Añade una entrada al historial y devuelve el dict registrado.
+
+    `ruta` permite dirigir el log a otro archivo (tests). `clasificacion_final`
+    puede ser un modelo pydantic (se serializa) o ya un dict.
+    """
+    if hasattr(clasificacion_final, "model_dump"):
+        clas = clasificacion_final.model_dump()
+    else:
+        clas = clasificacion_final
+
+    entrada = {
+        "timestamp": datetime.now().isoformat(timespec="seconds"),
+        "texto": texto,
+        "clasificacion": clas,
+        "estado": estado,
+        "resultado": resultado,
+        "error": error,
+    }
+    destino = Path(ruta) if ruta else HISTORIAL
+    with open(destino, "a", encoding="utf-8") as f:
+        f.write(json.dumps(entrada, ensure_ascii=False) + "\n")
+    return entrada

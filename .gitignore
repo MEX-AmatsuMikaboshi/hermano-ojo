@@ -16,4 +16,9 @@ env/
 Thumbs.db
 Desktop.ini
 
+# Runtime del ejecutor (Fase 2): área de trabajo y log en vivo (cambian en cada corrida)
+sandbox/*
+!sandbox/.gitkeep
+historial.jsonl
+
 # NOTA: benchmark/resultados/ NO se ignora — las corridas son evidencia del proyecto.
