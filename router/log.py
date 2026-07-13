@@ -4,8 +4,10 @@ Una línea JSON por orden: timestamp, texto original, clasificación final
 post-capa, estado del despacho y resultado o error. Append-only: nunca
 reescribe ni borra líneas previas.
 
-Estados posibles (contrato con el CLI):
+Estados posibles (contrato con el CLI y la capa de voz):
   ejecutada | gateada-confirmada | gateada-cancelada | rechazada | clarificación
+  | clarificación-sin-resolver | delegada-ejecutada | delegada-error | no-soportada
+  | delegada-en-fondo | delegada-rechazada-ocupado | anuncio        (Fase 3 · S3)
 """
 import json
 from datetime import datetime

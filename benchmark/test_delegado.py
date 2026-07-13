@@ -93,6 +93,21 @@ with tempfile.TemporaryDirectory() as td, tempfile.TemporaryDirectory() as fuera
     check(r_no.behavior == "deny" and r_no.message, "callback: fuera -> deny con motivo")
     check(r_web.behavior == "deny", "callback: red -> deny")
 
+    # al_denegar (Fase 3 · S3): observador de denegaciones; NO altera la política
+    avisos = []
+    cb2 = politica_permisos(sandbox, perm, al_denegar=lambda t, m: avisos.append((t, m)))
+    asyncio.run(cb2("Write", {"file_path": str(sandbox / "a.txt")}, None))
+    r_den = asyncio.run(cb2("WebFetch", {"url": "http://x"}, None))
+    check(r_den.behavior == "deny" and avisos == [("WebFetch", r_den.message)],
+          "al_denegar: se avisa SOLO al denegar, con herramienta y motivo")
+
+    def observador_roto(t, m):
+        raise RuntimeError("el aviso truena")
+    cb3 = politica_permisos(sandbox, perm, al_denegar=observador_roto)
+    r_rota = asyncio.run(cb3("WebSearch", {"query": "x"}, None))
+    check(r_rota.behavior == "deny",
+          "al_denegar que lanza NO rompe la denegación (política intacta)")
+
 
 # --- 2. Construcción de la invocación --------------------------------------
 print("\n== 2. CONSTRUCCIÓN DE INVOCACIÓN ==")

@@ -84,8 +84,34 @@ def _echo(etiqueta, cruda, final):
           f"-> post-capa={final.intent}/{final.risk} decision={decision_despacho(final)}")
 
 
-def _despachar(final, comando, voz, base, permitidos, delegar_fn, extra, historial):
-    """Ejecuta/delega o gatea por voz, registra y habla el resultado."""
+def _delegar_en_fondo(final, comando, voz, base, permitidos, fondo, extra, historial):
+    """Delegación asíncrona (Fase 3 · S3): lanza el hilo y responde de inmediato.
+
+    Se llama SOLO post-gate (LISTA, o GATEADA ya confirmada por voz). Si ya hay
+    una tarea en fondo, NO encola: lo dice y registra 'delegada-rechazada-ocupado'.
+    """
+    if not fondo.lanzar(final, comando, base, permitidos,
+                        historial=historial, extra=extra):
+        e = registrar(comando, final, "delegada-rechazada-ocupado",
+                      error=f"ya hay una tarea delegada en curso: {fondo.descripcion!r}",
+                      extra=extra, ruta=historial)
+        voz.hablar("Todavía estoy con la tarea anterior. En cuanto termine te aviso "
+                   "y me la vuelves a pedir.")
+        return e
+    e = registrar(comando, final, "delegada-en-fondo",
+                  resultado="delegación lanzada en fondo; el resultado se anuncia en IDLE",
+                  extra=extra, ruta=historial)
+    voz.hablar("Va, se lo encargué a Claude Code. Te aviso cuando termine.")
+    return e
+
+
+def _despachar(final, comando, voz, base, permitidos, delegar_fn, extra, historial,
+               fondo=None):
+    """Ejecuta/delega o gatea por voz, registra y habla el resultado.
+
+    Con `fondo` (DelegadorFondo) las órdenes claude_code se delegan ASÍNCRONAS
+    post-gate; sin `fondo` se conserva el camino síncrono (compat y tests).
+    """
     if decision_despacho(final) == "GATEADA":
         resp = voz.preguntar(construir_anuncio_gate(final, comando))
         if not confirmar_voz(resp):
@@ -94,9 +120,15 @@ def _despachar(final, comando, voz, base, permitidos, delegar_fn, extra, histori
                           extra=extra, ruta=historial)
             voz.hablar(resumen_hablado("gateada-cancelada", None, None))
             return e
+        if final.intent == "claude_code" and fondo is not None:
+            return _delegar_en_fondo(final, comando, voz, base, permitidos,
+                                     fondo, extra, historial)
         estado, res, err, det = _ejecutar_o_delegar(
             final, comando, base, permitidos, True, delegar_fn, "gateada-confirmada")
     else:  # LISTA
+        if final.intent == "claude_code" and fondo is not None:
+            return _delegar_en_fondo(final, comando, voz, base, permitidos,
+                                     fondo, extra, historial)
         estado, res, err, det = _ejecutar_o_delegar(
             final, comando, base, permitidos, False, delegar_fn, "ejecutada")
 
@@ -106,12 +138,33 @@ def _despachar(final, comando, voz, base, permitidos, delegar_fn, extra, histori
     return e
 
 
+def anunciar_pendientes(voz, historial=None, cola=None):
+    """Drena la cola de eventos y habla cada anuncio (SOLO llamar en IDLE).
+
+    Cada anuncio se registra en historial.jsonl con canal='proactivo'. Devuelve
+    cuántos anuncios se hablaron. `cola` inyectable para tests.
+    """
+    from eventos import drenar
+    hablados = 0
+    for ev in drenar(cola):
+        registrar(ev["mensaje_hablable"],
+                  {"tipo": ev["tipo"], "datos": ev["datos"]},
+                  "anuncio", ruta=historial,
+                  extra={"canal": "proactivo", "publicado": ev["timestamp"]})
+        voz.hablar(ev["mensaje_hablable"])
+        hablados += 1
+    return hablados
+
+
 def atender_voz(comando, transcripcion_cruda, clasificar_fn, voz,
-                base=None, permitidos=None, delegar_fn=None, historial=None):
+                base=None, permitidos=None, delegar_fn=None, historial=None,
+                fondo=None):
     """Orquesta una orden por voz: clasifica -> capa -> [clarifica 1 ciclo | gate | ejecuta].
 
     `clasificar_fn(texto) -> (Clasificacion, latencia)`. Registra en historial.jsonl con
     canal='voz' y la transcripción cruda. Devuelve la entrada de log.
+    `fondo` (DelegadorFondo, opcional): con él, claude_code se delega en fondo
+    post-gate con respuesta inmediata; sin él, camino síncrono de la Sesión 2.
     """
     base = base if base is not None else SANDBOX
     permitidos = permitidos if permitidos is not None else DIRECTORIOS_PERMITIDOS
@@ -142,6 +195,8 @@ def atender_voz(comando, transcripcion_cruda, clasificar_fn, voz,
                           extra=ctx, ruta=historial)
             voz.hablar("Sigo sin entender, cancelo la orden.")
             return e
-        return _despachar(final2, enriquecido, voz, base, permitidos, delegar_fn, ctx, historial)
+        return _despachar(final2, enriquecido, voz, base, permitidos, delegar_fn,
+                          ctx, historial, fondo=fondo)
 
-    return _despachar(final, comando, voz, base, permitidos, delegar_fn, extra, historial)
+    return _despachar(final, comando, voz, base, permitidos, delegar_fn,
+                      extra, historial, fondo=fondo)

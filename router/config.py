@@ -45,22 +45,85 @@ APLICACIONES_PERMITIDAS = {
 # Artículos/muletillas iniciales a quitar del alias ("abre el bloc de notas").
 _ARTICULOS_APP = ("el ", "la ", "los ", "las ", "mi ", "un ", "una ")
 
+# --- Matching difuso de apps (Fase 3 · Sesión 3) -----------------------------
+# El STT confunde nombres de apps ("bloc"->"blog"). Dos remedios, SIEMPRE hacia
+# la lista blanca (jamás abren una app fuera de ella):
+#   1. ALIAS_FONETICOS: errores comunes de STT -> alias canónico YA permitido.
+#   2. difflib con umbral CONSERVADOR contra los alias conocidos; en la duda,
+#      se rechaza igual que siempre.
+ALIAS_FONETICOS = {
+    "blog de notas": "bloc de notas",
+    "block de notas": "bloc de notas",
+    "bloque de notas": "bloc de notas",
+    "vlog de notas": "bloc de notas",
+    "bloc de nota": "bloc de notas",
+    "note pad": "notepad",
+    "calculador": "calculadora",
+    "la calculadora": "calculadora",
+    "explorer de archivos": "explorador de archivos",
+    "pain": "paint",
+    "paint de windows": "paint",
+}
+
+# Umbral de similitud (difflib.SequenceMatcher.ratio). 0.85 es conservador:
+# 'notepat'->notepad (0.857) pasa; 'wordpad' vs notepad (0.57) o 'notion' (0.46)
+# quedan lejos y se rechazan.
+UMBRAL_DIFUSO = 0.85
+
 
 class AppNoPermitida(Exception):
     """Se intentó abrir una app fuera de la lista blanca de aplicaciones."""
 
 
+def _normalizar_alias(nombre) -> str:
+    """minúsculas, sin acentos, espacios colapsados (mismo criterio que la voz)."""
+    import unicodedata
+    t = unicodedata.normalize("NFD", (nombre or "").lower())
+    t = "".join(c for c in t if unicodedata.category(c) != "Mn")
+    return " ".join(t.split())
+
+
+def _sin_articulo(clave) -> str:
+    for art in _ARTICULOS_APP:
+        if clave.startswith(art):
+            return clave[len(art):]
+    return clave
+
+
+def _alias_a_exe(alias):
+    """Ejecutable para un alias conocido (directo o fonético); None si no lo es."""
+    if alias in APLICACIONES_PERMITIDAS:
+        return APLICACIONES_PERMITIDAS[alias]
+    if alias in ALIAS_FONETICOS:
+        return APLICACIONES_PERMITIDAS[ALIAS_FONETICOS[alias]]
+    return None
+
+
 def resolver_app(nombre) -> str:
     """Devuelve el ejecutable para un alias de app, o levanta `AppNoPermitida`.
 
-    Normaliza (minúsculas, espacios colapsados) y tolera un artículo inicial.
+    Orden de resolución (Fase 3 · S3): exacto -> sin artículo -> alias fonético
+    -> matching difuso (difflib, umbral conservador) contra los alias conocidos.
+    El difuso solo puede mapear HACIA la lista blanca: los candidatos SON sus
+    alias. Sin coincidencia clara -> rechazo, jamás se adivina.
     """
-    clave = " ".join((nombre or "").lower().split())
-    if clave in APLICACIONES_PERMITIDAS:
-        return APLICACIONES_PERMITIDAS[clave]
-    for art in _ARTICULOS_APP:
-        if clave.startswith(art) and clave[len(art):] in APLICACIONES_PERMITIDAS:
-            return APLICACIONES_PERMITIDAS[clave[len(art):]]
+    import difflib
+    clave = _normalizar_alias(nombre)
+    variantes = (clave, _sin_articulo(clave))
+
+    for v in variantes:                      # exacto (directo o fonético)
+        exe = _alias_a_exe(v)
+        if exe:
+            return exe
+
+    candidatos = list(APLICACIONES_PERMITIDAS) + list(ALIAS_FONETICOS)
+    for v in variantes:                      # difuso, umbral conservador
+        if not v:
+            continue
+        m = difflib.get_close_matches(v, candidatos, n=1, cutoff=UMBRAL_DIFUSO)
+        if m:
+            return _alias_a_exe(m[0])
+
     raise AppNoPermitida(
         f"La app '{nombre}' no está en la lista blanca de aplicaciones. No se abre."
     )

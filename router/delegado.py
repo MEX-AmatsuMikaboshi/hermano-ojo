@@ -75,27 +75,37 @@ def evaluar_permiso(tool_name, tool_input, sandbox, permitidos):
     return True, "dentro del sandbox"
 
 
-def politica_permisos(sandbox, permitidos):
-    """Construye el callback `can_use_tool` del SDK a partir de la política pura."""
+def politica_permisos(sandbox, permitidos, al_denegar=None):
+    """Construye el callback `can_use_tool` del SDK a partir de la política pura.
+
+    `al_denegar(tool_name, motivo)` (opcional, Fase 3 · S3) se invoca DESPUÉS de
+    decidir una denegación, solo para observabilidad/anuncios: no puede cambiar
+    la decisión y cualquier error suyo se ignora (la denegación se devuelve igual).
+    """
     from claude_agent_sdk import PermissionResultAllow, PermissionResultDeny
 
     async def can_use_tool(tool_name, tool_input, context):
         permitido, motivo = evaluar_permiso(tool_name, tool_input, sandbox, permitidos)
         if permitido:
             return PermissionResultAllow()
+        if al_denegar is not None:
+            try:
+                al_denegar(tool_name, motivo)
+            except Exception:
+                pass   # el aviso jamás bloquea ni altera la denegación
         return PermissionResultDeny(message=motivo)
 
     return can_use_tool
 
 
-def construir_opciones(cwd, permitidos, model=None, max_turns=15):
+def construir_opciones(cwd, permitidos, model=None, max_turns=15, al_denegar=None):
     """Arma las ClaudeAgentOptions según el contrato (cwd + política de permisos)."""
     from claude_agent_sdk import ClaudeAgentOptions
 
     sandbox = Path(cwd).resolve()
     return ClaudeAgentOptions(
         cwd=str(sandbox),
-        can_use_tool=politica_permisos(sandbox, permitidos),
+        can_use_tool=politica_permisos(sandbox, permitidos, al_denegar=al_denegar),
         permission_mode="default",     # el callback es la autoridad de permisos
         setting_sources=[],            # no heredar settings/allowlists globales del usuario
         max_turns=max_turns,
@@ -152,16 +162,19 @@ async def _recorrer(mensajes) -> ResultadoDelegado:
 
 
 def delegar(orden, cwd=None, permitidos=None, timeout=180.0,
-            model=None, max_turns=15, query_fn=None) -> ResultadoDelegado:
+            model=None, max_turns=15, query_fn=None, al_denegar=None) -> ResultadoDelegado:
     """Delega `orden` al Agent SDK y devuelve un ResultadoDelegado.
 
     Nunca lanza ni cuelga al caller: acota con `timeout` y captura toda excepción
     del SDK/CLI como `delegada-error`. `query_fn` inyectable para tests sin red.
+    `al_denegar(tool, motivo)` opcional: observador de denegaciones del callback
+    de permisos (Fase 3 · S3, anuncios proactivos); no altera la política.
     """
     cwd = Path(cwd).resolve() if cwd is not None else SANDBOX
     permitidos = permitidos if permitidos is not None else DIRECTORIOS_PERMITIDOS
     prompt = f"{orden}{_INSTRUCCION}"
-    opciones = construir_opciones(cwd, permitidos, model=model, max_turns=max_turns)
+    opciones = construir_opciones(cwd, permitidos, model=model, max_turns=max_turns,
+                                  al_denegar=al_denegar)
 
     # Productor real = ClaudeSDKClient; en tests se inyecta `query_fn` (sin red).
     productor = query_fn if query_fn is not None else _cliente_productor

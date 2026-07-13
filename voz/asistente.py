@@ -1,11 +1,20 @@
-"""Asistente de voz push-to-talk (Fase 3 · Sesión 2) — entrada principal.
+"""Asistente de voz push-to-talk (Fase 3 · Sesión 3) — entrada principal.
 
 Loop de estados:  IDLE → (F8 mantenida) CAPTURANDO → PROCESANDO (STT → router) →
-[EJECUTA y habla | GATE por voz | CLARIFICACIÓN por voz] → IDLE.
+[EJECUTA y habla | GATE por voz | CLARIFICACIÓN por voz | DELEGA EN FONDO] → IDLE.
+
+Sesión 3: en IDLE el loop drena la cola de eventos y habla los anuncios proactivos
+(resultado de tareas en fondo, denegaciones del delegado). La espera de la hotkey
+usa un timeout corto para volver a IDLE y anunciar; un anuncio NUNCA interrumpe
+una orden en curso (la cola espera). Las órdenes claude_code se delegan en fondo
+(respuesta inmediata); las locales pueden ejecutarse mientras tanto.
 
 Un solo canal de audio: mientras suena el TTS no hay captura. La voz se SUMA a la
 observabilidad de consola, no la sustituye. El router (clasificador → capa → gate →
 ejecutores/delegado) se reutiliza intacto vía `orquestador.atender_voz`.
+
+Cierre (decidido por simplicidad): si hay tarea en fondo al salir, se AVISA y se
+ESPERA a que termine (acotado por el timeout de delegar, 180 s); no se cancela.
 
 Uso:  cd voz && python asistente.py       (mantén F8 para hablar; Ctrl+C para salir)
 """
@@ -16,11 +25,15 @@ import time
 import statistics
 from pathlib import Path
 
-from orquestador import atender_voz, es_valida, TIMEOUT_RESPUESTA
+from orquestador import atender_voz, anunciar_pendientes, es_valida, TIMEOUT_RESPUESTA
+from fondo import DelegadorFondo
 from stt import STT
 from tts import VozTTS
 from captura import CapturaPTT
 from sonidos import Sonidos
+
+# Cada cuánto vuelve el loop a IDLE (sin presión de hotkey) para drenar anuncios.
+INTERVALO_ANUNCIOS = 0.5
 
 CONFIG = Path(__file__).parent / "config_voz.json"
 
@@ -131,6 +144,7 @@ def main():
     captura.iniciar_stream()
     voz = Voz(tts, captura, stt)
     clasificar_fn = lambda c: clasificar(c, modelo="gemma3:4b")
+    fondo = DelegadorFondo()   # delegación asíncrona: UNA tarea en fondo a la vez
 
     print(f"\n=== Asistente de voz listo. Mantén {cfg['hotkey'].upper()} para hablar. "
           f"Ctrl+C para salir. ===\n")
@@ -139,7 +153,15 @@ def main():
     latencias = []
     try:
         while True:
-            audio = captura.capturar_una_orden()          # bloquea hasta soltar F8 (con pitidos)
+            # IDLE: drenar la cola y hablar los anuncios pendientes ANTES de esperar
+            # la hotkey. La espera usa timeout corto para volver aquí periódicamente;
+            # así un resultado de fondo se anuncia en segundos, nunca a media orden.
+            n = anunciar_pendientes(voz)
+            if n:
+                print(f"[proactivo] {n} anuncio(s) hablado(s)")
+            audio = captura.capturar_una_orden(timeout=INTERVALO_ANUNCIOS)
+            if audio is None:                              # sin presión: sigue en IDLE
+                continue
             t0 = time.time()                               # tecla soltada -> empieza el reloj
             import numpy as _np
             _pico = float(_np.abs(audio).max()) if len(audio) else 0.0
@@ -150,13 +172,20 @@ def main():
                 voz.hablar("No te entendí, repite por favor.")
                 continue
             print("[procesando la orden con gemma (~10 s)...]")
-            atender_voz(texto, texto, clasificar_fn, voz)
+            atender_voz(texto, texto, clasificar_fn, voz, fondo=fondo)
             lat = time.time() - t0                         # -> fin de la respuesta hablada
             latencias.append(lat)
             print(f"[latencia total] {lat:.1f} s")
     except KeyboardInterrupt:
         print("\nSaliendo...")
     finally:
+        if fondo.ocupado():
+            # Cierre limpio decidido: avisar y ESPERAR (delegar ya acota a 180 s).
+            print(f"[cierre] tarea en fondo aún corriendo: {fondo.descripcion!r}; "
+                  f"espero a que termine (máximo ~3 min)...")
+            voz.hablar("Espera, aún tengo una tarea en fondo. La termino y me cierro.")
+            fondo.esperar()
+            anunciar_pendientes(voz)   # anunciar el desenlace antes de cerrar
         captura.cerrar()
         if latencias:
             print(f"\nLatencia total por orden — p50: {statistics.median(latencias):.1f} s "

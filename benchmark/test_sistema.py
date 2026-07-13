@@ -46,6 +46,27 @@ except AppNoPermitida:
     check(True, "'' -> AppNoPermitida")
 
 
+# --- 1b. Matching difuso de apps (Fase 3 · Sesión 3) ------------------------
+# Alias fonéticos de errores comunes de STT + difflib con umbral conservador.
+# SOLO mapea HACIA la lista blanca; en la duda, rechaza.
+print("\n== 1b. matching difuso ==")
+check(resolver_app("blog de notas") == "notepad.exe",
+      "'blog de notas' (error STT) -> notepad.exe (alias fonético)")
+check(resolver_app("el blog de notas") == "notepad.exe",
+      "'el blog de notas' -> notepad.exe (artículo + fonético)")
+check(resolver_app("bloque de notas") == "notepad.exe", "'bloque de notas' -> notepad.exe")
+check(resolver_app("notepat") == "notepad.exe", "'notepat' (typo STT) -> notepad.exe (difflib)")
+check(resolver_app("calculadors") == "calc.exe", "'calculadors' -> calc.exe (difflib)")
+check(resolver_app("Calculadóra") == "calc.exe", "acentos raros del STT se normalizan")
+
+for parecida in ("wordpad", "notion", "notas", "spotify", "excel", "explorador web"):
+    try:
+        exe = resolver_app(parecida)
+        check(False, f"'{parecida}' (fuera de lista) NO debe resolver (dio {exe})")
+    except AppNoPermitida:
+        check(True, f"'{parecida}' con nombre parecido/fuera de lista -> rechazada")
+
+
 # --- 2. abrir_app (lanzador inyectado) -------------------------------------
 print("\n== 2. abrir_app ==")
 llamadas = []
