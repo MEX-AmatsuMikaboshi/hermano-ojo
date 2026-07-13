@@ -1,0 +1,4 @@
+# Dependencias de Hermano Ojo (Python 3.12)
+ollama            # cliente del motor local (gemma3:4b + prompt v2)
+pydantic          # esquema Clasificacion (schema.py, CONGELADO)
+claude-agent-sdk  # Fase 2·S2: delega intent=claude_code al CLI `claude` (OAuth, sin API key)

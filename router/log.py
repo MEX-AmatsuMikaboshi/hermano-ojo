@@ -15,11 +15,13 @@ from config import HISTORIAL
 
 
 def registrar(texto, clasificacion_final, estado,
-              resultado=None, error=None, ruta=None) -> dict:
+              resultado=None, error=None, ruta=None, extra=None) -> dict:
     """Añade una entrada al historial y devuelve el dict registrado.
 
     `ruta` permite dirigir el log a otro archivo (tests). `clasificacion_final`
-    puede ser un modelo pydantic (se serializa) o ya un dict.
+    puede ser un modelo pydantic (se serializa) o ya un dict. `extra` es un dict
+    opcional cuyos campos se fusionan en la entrada (contexto de clarificación,
+    detalles de delegación, etc.).
     """
     if hasattr(clasificacion_final, "model_dump"):
         clas = clasificacion_final.model_dump()
@@ -34,6 +36,8 @@ def registrar(texto, clasificacion_final, estado,
         "resultado": resultado,
         "error": error,
     }
+    if extra:
+        entrada.update(extra)
     destino = Path(ruta) if ruta else HISTORIAL
     with open(destino, "a", encoding="utf-8") as f:
         f.write(json.dumps(entrada, ensure_ascii=False) + "\n")

@@ -5,7 +5,7 @@ Claude Code. Se construye en 5 fases. Este README es el mapa maestro del proyect
 recorrido hecho, el estado actual y lo pendiente. El detalle de cada fase está en su
 propio documento (ver §Documentos).
 
-> **Última actualización:** 11/07/2026 (**Fase 2 · Sesión 1**: ejecutor real de `file_op` + gate de confirmación operativo).
+> **Última actualización:** 12/07/2026 (**Fase 2 · Sesión 2**: delegación a Claude Code vía Agent SDK + resolución de clarificaciones).
 > **Hardware objetivo:** laptop i5-8250U, 16 GB, **CPU-only** — la restricción que domina todas las decisiones.
 
 ---
@@ -107,8 +107,9 @@ hermano-ojo/
 │   ├── riesgo.py               # capa determinista formal
 │   ├── config.py               # lista blanca de directorios + resolver_y_validar (Fase 2·S1)
 │   ├── ejecutor.py             # ejecuta file_op en Python puro dentro de la lista blanca (Fase 2·S1)
+│   ├── delegado.py             # delega claude_code al Agent SDK (cwd=sandbox, permisos por lista blanca) (Fase 2·S2)
 │   ├── log.py                  # historial.jsonl append-only de toda orden (Fase 2·S1)
-│   └── cli.py                  # loop en vivo: clasifica→capa→[ejecuta|gate|clarifica]→log; MOTOR=gemma3:4b + v2
+│   └── cli.py                  # atender: clasifica→capa→[ejecuta|delega|gate|clarifica]→log; MOTOR=gemma3:4b + v2
 ├── benchmark/
 │   ├── comandos.jsonl          # 50 casos anotados
 │   ├── correr.py               # harness; respaldo incremental parcial.json
@@ -116,6 +117,7 @@ hermano-ojo/
 │   ├── test_riesgo.py          # prueba retroactiva de la capa (12/12 FN)
 │   ├── test_trampa.py          # regla de trampas (13/13 unit)
 │   ├── test_ejecutor.py        # ejecutor + lista blanca + gate (30/30) (Fase 2·S1)
+│   ├── test_delegado.py        # delegación + permisos + clarificación (29/29, SDK mockeado) (Fase 2·S2)
 │   ├── capa_riesgo_prototipo.py# prototipo original (superado por router/riesgo.py)
 │   └── resultados/             # 6 corridas (JSON + logs)
 ├── sandbox/                    # ÚNICO directorio permitido al ejecutor (área de trabajo; runtime)
@@ -125,7 +127,8 @@ hermano-ojo/
 ```
 
 **Modelos en Ollama:** qwen3:4b · llama3.2:3b · gemma3:4b · qwen2.5:3b.
-**Dependencias:** `ollama`, `pydantic` (no añadir más sin justificar).
+**Dependencias:** `ollama`, `pydantic`, y `claude-agent-sdk` (Fase 2·S2, para delegar a Claude
+Code; usa el CLI `claude` autenticado por OAuth — no requiere API key). No añadir más sin justificar.
 
 ---
 
@@ -140,8 +143,9 @@ HO_PROMPT_VERSION=v2 python lanzar_benchmark.py <modelo>
 python benchmark/test_riesgo.py     # capa: 12/12 FN
 python benchmark/test_trampa.py     # regla de trampas: 13/13
 python benchmark/test_ejecutor.py   # ejecutor + lista blanca + gate: 30/30
+python benchmark/test_delegado.py   # delegación + permisos + clarificación: 29/29 (SDK mockeado)
 
-# Loop en vivo (interactivo; ejecuta file_op reales dentro de sandbox/)
+# Loop en vivo (ejecuta file_op reales dentro de sandbox/; delega claude_code al Agent SDK)
 cd router && python cli.py
 ```
 
@@ -166,11 +170,19 @@ Detalle: [`FASE1_SESION5.md`](FASE1_SESION5.md).
 - ✅ **Motor fijado a v2**: `cli.py` fija `HO_PROMPT_VERSION=v2` (default del clasificador era v1) — el loop en vivo ya corre con el prompt decidido.
 - **Validación:** 30/30 unitarios + e2e real con gemma3:4b (organizar → ejecutada; borrar-todo → gate ambas ramas; ruta fuera → rechazada). Detalle: [`FASE2_SESION1.md`](FASE2_SESION1.md).
 
-## Pendiente (Fase 2 — Sesión 2 en adelante)
+### Fase 2 — Sesión 2 · 12/07/2026 (delegación al Agent SDK + clarificaciones)
 
-1. **Delegación a Claude Code** para `intent=claude_code` (contrato de handoff) — Sesión 2.
-2. **Resolución de `clarification_needed`**: loop de repregunta → reclasificar con contexto.
-3. Ejecutor: resolución semántica de rutas en lenguaje natural (hoy `target` se trata como ruta relativa al sandbox); ampliar la lista blanca es decisión explícita del usuario.
+- ✅ **Delegación** (`delegado.py`): `intent=claude_code` se delega al `claude-agent-sdk` (verificado 0.2.116, usa el CLI `claude` headless por OAuth). `cwd=sandbox`; permisos por la MISMA lista blanca vía el callback `can_use_tool` (auto-aprueba dentro del sandbox, deniega fuera y herramientas de red); `setting_sources=[]`. Timeout + captura de errores: el CLI nunca cuelga.
+- ✅ **Gate antes del SDK**: órdenes `claude_code` destructivas pasan por el gate de confirmación antes de invocar el SDK; se loguean `delegada-ejecutada`/`delegada-error`.
+- ✅ **Clarificaciones** (`cli.py::atender`): un solo ciclo — pregunta → respuesta por teclado → **re-clasifica el texto enriquecido desde cero** (clasificador → capa → gate). Doble clarificación → aborta (`clarificación-sin-resolver`). Log del ciclo completo.
+- ✅ **Dos bugs reales de integración del SDK** encontrados por el e2e (no por los mocks) y corregidos: `can_use_tool` exige modo streaming; `query()` one-shot cierra el canal de permisos → se usa `ClaudeSDKClient`.
+- **Validación:** 72 asserts unitarios (4 suites, incl. `test_delegado` 29/29) + 3 e2e reales con gemma3:4b y delegación real. El e2e (c2) demostró en vivo la denegación de un acceso fuera del sandbox por el delegado. Detalle: [`FASE2_SESION2.md`](FASE2_SESION2.md).
+
+## Pendiente (Fase 2 — Sesión 3 en adelante)
+
+1. **`intent=system`** (abrir programas, volumen, apagar): aún sin ejecutor.
+2. Ejecutor: resolución semántica de rutas en lenguaje natural (hoy `target` se trata como ruta relativa al sandbox); ampliar la lista blanca es decisión explícita del usuario.
+3. Endurecer el delegado: acotar `Bash` por ruta / sandbox de SO; elegir modelo del delegado para abaratar coste.
 4. Limitaciones vivas: trampa #48 no recuperable (misma forma que orden legítima); anotación #18 pendiente.
 
 Handoff detallado de arranque: [`../HANDOFF_hermano-ojo_fase2.md`](../HANDOFF_hermano-ojo_fase2.md).

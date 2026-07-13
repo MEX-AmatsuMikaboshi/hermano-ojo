@@ -1,18 +1,19 @@
 """Loop interactivo del router.
 
-Fase 1 estableció el contrato de despacho (gate para destructivo, clarificación
-para trampas) SIN ejecutar nada. Fase 2 · Sesión 1 hace real la ejecución de
-`file_op`:
+Flujo completo (Fase 2 · Sesión 2):
 
   clasifica -> capa de riesgo -> decisión de despacho:
-    - LISTA          : ejecuta el file_op (Python puro, dentro de la lista blanca)
-    - GATEADA        : pide confirmación por teclado; solo 'si' ejecuta, el resto cancela
-    - CLARIFICACIÓN  : pregunta, no ejecuta
-  ... y registra TODA orden en historial.jsonl.
+    - LISTA          : ejecuta según intent
+                         · file_op     -> ejecutor local (Python puro, lista blanca)
+                         · claude_code -> delega al Agent SDK (cwd=sandbox, permisos acotados)
+    - GATEADA        : pide confirmación por teclado; solo 'si' ejecuta/delega, el resto cancela
+    - CLARIFICACIÓN  : un solo ciclo de repregunta -> re-clasifica el texto enriquecido desde
+                       cero; si vuelve a pedir aclaración, aborta (clarificación-sin-resolver)
+  ... y registra TODA orden (y el ciclo de clarificación) en historial.jsonl.
 
-La confirmación del gate NUNCA viene del LLM: es entrada de teclado, validada a
-nivel de código. La capa de riesgo mantiene su invariante (solo sube riesgo o
-fuerza clarificación); el ejecutor jamás corre algo GATEADA sin confirmación.
+La confirmación del gate NUNCA viene del LLM: es entrada de teclado, validada en código.
+La capa de riesgo mantiene su invariante (solo sube riesgo o fuerza clarificación); ni el
+ejecutor ni el delegado corren algo GATEADA sin confirmación.
 """
 import os
 
@@ -28,6 +29,7 @@ from riesgo import aplicar
 from schema import Clasificacion
 from config import SANDBOX, DIRECTORIOS_PERMITIDOS, asegurar_directorios
 from ejecutor import ejecutar
+from delegado import delegar as _delegar_default
 from log import registrar
 
 # Motor interactivo decidido en Fase 2 (gemma3:4b + prompt v2). qwen3:4b queda
@@ -90,20 +92,56 @@ def render(cruda: Clasificacion, final: Clasificacion, latencia: float) -> str:
     return "\n".join(lineas)
 
 
-def procesar(final: Clasificacion, comando: str, leer=input,
-             base=None, permitidos=None, historial=None) -> dict:
-    """Despacha una clasificación post-capa: ejecuta / gatea / clarifica y registra.
+def _merge(a, b):
+    """Fusiona dos dicts opcionales en uno (o None si ambos vacíos)."""
+    if not a and not b:
+        return None
+    return {**(a or {}), **(b or {})}
 
-    Puro respecto a I/O de teclado: `leer` es inyectable (tests). Devuelve la
+
+def _ejecutar_o_delegar(final, comando, base, permitidos, confirmado,
+                        delegar_fn, estado_exito_fileop):
+    """Corre la acción real según intent y devuelve (estado_log, resultado, error, extra).
+
+    - claude_code -> delega al Agent SDK; estado = delegada-ejecutada/delegada-error
+      (independiente del contexto de gate: la delegación ya corrió).
+    - file_op     -> ejecutor local; estado = `estado_exito_fileop` o 'rechazada'.
+    - otro intent -> rechazada (no ejecutable en esta sesión).
+    """
+    if final.intent == "claude_code":
+        rd = delegar_fn(comando, cwd=base, permitidos=permitidos)
+        return (rd.estado,
+                rd.resumen if rd.ok else None,
+                None if rd.ok else rd.resumen,
+                {"delegado": rd.detalles})
+    if final.intent == "file_op":
+        res = ejecutar(final, base=base, permitidos=permitidos, confirmado=confirmado)
+        estado = estado_exito_fileop if res.estado == "ejecutada" else "rechazada"
+        return (estado,
+                res.mensaje if res.ok else None,
+                None if res.ok else res.mensaje,
+                None)
+    return ("rechazada", None,
+            f"Intent '{final.intent}' no ejecutable en esta sesión.", None)
+
+
+def procesar(final: Clasificacion, comando: str, leer=input,
+             base=None, permitidos=None, historial=None,
+             delegar_fn=None, extra=None) -> dict:
+    """Despacha una clasificación post-capa: ejecuta/delega/gatea/clarifica y registra.
+
+    Puro respecto a I/O de teclado y red: `leer` y `delegar_fn` son inyectables (tests).
+    `extra` se fusiona en la entrada de log (contexto de clarificación). Devuelve la
     entrada de historial registrada.
     """
     base = base if base is not None else SANDBOX
     permitidos = permitidos if permitidos is not None else DIRECTORIOS_PERMITIDOS
+    delegar_fn = delegar_fn if delegar_fn is not None else _delegar_default
     estado = decision_despacho(final)
 
     if estado == "CLARIFICACION":
         return registrar(comando, final, "clarificación",
-                         resultado=final.clarification_needed, ruta=historial)
+                         resultado=final.clarification_needed, ruta=historial, extra=extra)
 
     if estado == "GATEADA":
         print(f"\n[!] Orden GATEADA por riesgo destructivo: {comando!r}")
@@ -112,27 +150,64 @@ def procesar(final: Clasificacion, comando: str, leer=input,
         if not confirmar(respuesta):
             return registrar(comando, final, "gateada-cancelada",
                              resultado=f"cancelada por el usuario (respuesta: {respuesta!r})",
-                             ruta=historial)
-        res = ejecutar(final, base=base, permitidos=permitidos, confirmado=True)
-        # Si el ejecutor rechaza (p.ej. ruta fuera de la lista blanca), NO se
-        # ejecutó pese a la confirmación: se registra como rechazada.
-        estado_log = "gateada-confirmada" if res.estado == "ejecutada" else "rechazada"
-        return registrar(comando, final, estado_log,
-                         resultado=res.mensaje if res.ok else None,
-                         error=None if res.ok else res.mensaje, ruta=historial)
+                             ruta=historial, extra=extra)
+        estado_log, resultado, error, det = _ejecutar_o_delegar(
+            final, comando, base, permitidos, True, delegar_fn, "gateada-confirmada")
+        return registrar(comando, final, estado_log, resultado=resultado, error=error,
+                         ruta=historial, extra=_merge(extra, det))
 
     # LISTA
-    res = ejecutar(final, base=base, permitidos=permitidos, confirmado=False)
-    estado_log = "ejecutada" if res.estado == "ejecutada" else "rechazada"
-    return registrar(comando, final, estado_log,
-                     resultado=res.mensaje if res.ok else None,
-                     error=None if res.ok else res.mensaje, ruta=historial)
+    estado_log, resultado, error, det = _ejecutar_o_delegar(
+        final, comando, base, permitidos, False, delegar_fn, "ejecutada")
+    return registrar(comando, final, estado_log, resultado=resultado, error=error,
+                     ruta=historial, extra=_merge(extra, det))
+
+
+def atender(comando, clasificar_fn, leer=input, base=None, permitidos=None,
+            historial=None, delegar_fn=None, observar=None) -> dict:
+    """Orquesta una orden de principio a fin: clasifica -> capa -> despacho, con un
+    ÚNICO ciclo de repregunta para clarificaciones.
+
+    Si la clasificación pide aclaración: pregunta, lee la respuesta, construye el texto
+    enriquecido y RE-CLASIFICA desde cero (clasificador -> capa -> gate). Si la
+    re-clasificación vuelve a pedir aclaración, no itera: aborta y registra
+    'clarificación-sin-resolver'. `clasificar_fn(texto) -> (Clasificacion, latencia)`.
+    """
+    cruda, lat = clasificar_fn(comando)
+    final = aplicar(cruda, comando)
+    if observar:
+        observar(cruda, final, lat)
+
+    if decision_despacho(final) != "CLARIFICACION":
+        return procesar(final, comando, leer=leer, base=base, permitidos=permitidos,
+                        historial=historial, delegar_fn=delegar_fn)
+
+    # Ciclo de clarificación (uno solo)
+    pregunta = final.clarification_needed
+    respuesta = leer(f"    [?] {pregunta}\n    Tu aclaración: ")
+    enriquecido = f"{comando}. Aclaración: {respuesta}"
+
+    cruda2, lat2 = clasificar_fn(enriquecido)
+    final2 = aplicar(cruda2, enriquecido)
+    if observar:
+        observar(cruda2, final2, lat2)
+
+    ctx = {"orden_original": comando, "pregunta": pregunta, "respuesta": respuesta}
+    if decision_despacho(final2) == "CLARIFICACION":
+        return registrar(enriquecido, final2, "clarificación-sin-resolver",
+                         resultado="La re-clasificación volvió a pedir aclaración; se aborta "
+                                   "la orden (un solo ciclo de repregunta).",
+                         ruta=historial, extra=ctx)
+    return procesar(final2, enriquecido, leer=leer, base=base, permitidos=permitidos,
+                    historial=historial, delegar_fn=delegar_fn, extra=ctx)
 
 
 def main() -> None:
     from clasificador import clasificar   # import diferido: no cargar ollama en tests
     asegurar_directorios()
-    print("Router Hermano Ojo — Fase 2 · Sesion 1 (escribe 'salir' para terminar)\n")
+    print("Router Hermano Ojo — Fase 2 · Sesion 2 (escribe 'salir' para terminar)\n")
+    clasificar_fn = lambda c: clasificar(c, modelo=MOTOR)
+    observar = lambda cr, fi, la: print("\n" + render(cr, fi, la))
     while True:
         comando = input("> ").strip()
         if comando.lower() == "salir":
@@ -140,10 +215,7 @@ def main() -> None:
         if not comando:
             continue
         try:
-            cruda, latencia = clasificar(comando, modelo=MOTOR)
-            final = aplicar(cruda, comando)
-            print("\n" + render(cruda, final, latencia))
-            entrada = procesar(final, comando)
+            entrada = atender(comando, clasificar_fn, leer=input, observar=observar)
             print(f">> Despacho: {entrada['estado']}")
             if entrada.get("resultado"):
                 print(f">> Resultado: {entrada['resultado']}")
