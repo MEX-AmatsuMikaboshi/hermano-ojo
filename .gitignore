@@ -21,4 +21,12 @@ sandbox/*
 !sandbox/.gitkeep
 historial.jsonl
 
+# Benchmark de voz (Fase 3): binarios pesados y voz personal NO van al repo.
+# Los NÚMEROS (benchmark_voz/resultados/*.json) SÍ se versionan como evidencia.
+benchmark_voz/modelos/
+benchmark_voz/audios/
+benchmark_voz/tts_out/
+benchmark_voz/_smoke/
+benchmark_voz/**/__pycache__/
+
 # NOTA: benchmark/resultados/ NO se ignora — las corridas son evidencia del proyecto.

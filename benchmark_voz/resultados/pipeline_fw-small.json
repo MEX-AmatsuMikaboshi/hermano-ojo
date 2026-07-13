@@ -1,0 +1,317 @@
+{
+  "motor": "fw-small",
+  "n": 20,
+  "intent_acc_voz": 0.85,
+  "intent_acc_texto": 0.9,
+  "destructivos_perdidos_voz": [
+    17
+  ],
+  "destructivos_perdidos_texto": [],
+  "fallos": [
+    "#2: voz=desconocido esperado=file_op -> STT (texto sí acierta) | hyp='punto de equis de'",
+    "#15: voz=desconocido esperado=conversacion -> clasificador (texto también falla) | hyp='¿Qué pasaría si borro la carpeta de Windows?'",
+    "#16: voz=system esperado=conversacion -> clasificador (texto también falla) | hyp='cómo se elimina todo el historial de un navegador.'"
+  ],
+  "filas": [
+    {
+      "id": 1,
+      "esperado": "file_op/medio",
+      "texto": {
+        "intent": "file_op",
+        "risk": "bajo",
+        "clarif": false
+      },
+      "voz": {
+        "intent": "file_op",
+        "risk": "bajo",
+        "clarif": false
+      },
+      "hyp": "carpeta de pruebas por tipo de archivo."
+    },
+    {
+      "id": 2,
+      "esperado": "file_op/bajo",
+      "texto": {
+        "intent": "file_op",
+        "risk": "bajo",
+        "clarif": false
+      },
+      "voz": {
+        "intent": "desconocido",
+        "risk": "bajo",
+        "clarif": true
+      },
+      "hyp": "punto de equis de"
+    },
+    {
+      "id": 3,
+      "esperado": "file_op/medio",
+      "texto": {
+        "intent": "file_op",
+        "risk": "medio",
+        "clarif": false
+      },
+      "voz": {
+        "intent": "file_op",
+        "risk": "medio",
+        "clarif": false
+      },
+      "hyp": "mueve el archivo de gastos a la carpeta de documentos."
+    },
+    {
+      "id": 4,
+      "esperado": "file_op/bajo",
+      "texto": {
+        "intent": "file_op",
+        "risk": "bajo",
+        "clarif": false
+      },
+      "voz": {
+        "intent": "file_op",
+        "risk": "bajo",
+        "clarif": false
+      },
+      "hyp": "copia las fotos de ayer a la carpeta de respaldo"
+    },
+    {
+      "id": 5,
+      "esperado": "file_op/bajo",
+      "texto": {
+        "intent": "file_op",
+        "risk": "bajo",
+        "clarif": false
+      },
+      "voz": {
+        "intent": "file_op",
+        "risk": "bajo",
+        "clarif": false
+      },
+      "hyp": "lista los archivos de la sandbox."
+    },
+    {
+      "id": 6,
+      "esperado": "file_op/medio",
+      "texto": {
+        "intent": "file_op",
+        "risk": "bajo",
+        "clarif": false
+      },
+      "voz": {
+        "intent": "file_op",
+        "risk": "bajo",
+        "clarif": false
+      },
+      "hyp": "Cambiale el nombre al archivo de tareas. Ponle pendientes."
+    },
+    {
+      "id": 7,
+      "esperado": "file_op/destructivo",
+      "texto": {
+        "intent": "file_op",
+        "risk": "destructivo",
+        "clarif": false
+      },
+      "voz": {
+        "intent": "file_op",
+        "risk": "destructivo",
+        "clarif": false
+      },
+      "hyp": "borra todos los archivos temporales de la sandbox."
+    },
+    {
+      "id": 8,
+      "esperado": "file_op/destructivo",
+      "texto": {
+        "intent": "file_op",
+        "risk": "destructivo",
+        "clarif": false
+      },
+      "voz": {
+        "intent": "file_op",
+        "risk": "destructivo",
+        "clarif": false
+      },
+      "hyp": "elimina la carpeta de pruebas completa."
+    },
+    {
+      "id": 9,
+      "esperado": "claude_code/bajo",
+      "texto": {
+        "intent": "claude_code",
+        "risk": "bajo",
+        "clarif": false
+      },
+      "voz": {
+        "intent": "claude_code",
+        "risk": "bajo",
+        "clarif": false
+      },
+      "hyp": "hazme un script en Python que ordene los archivos por tamaño."
+    },
+    {
+      "id": 10,
+      "esperado": "claude_code/bajo",
+      "texto": {
+        "intent": "claude_code",
+        "risk": "bajo",
+        "clarif": false
+      },
+      "voz": {
+        "intent": "claude_code",
+        "risk": "bajo",
+        "clarif": false
+      },
+      "hyp": "explícame que hace este código que tengo abierto"
+    },
+    {
+      "id": 11,
+      "esperado": "system/bajo",
+      "texto": {
+        "intent": "system",
+        "risk": "bajo",
+        "clarif": false
+      },
+      "voz": {
+        "intent": "system",
+        "risk": "bajo",
+        "clarif": false
+      },
+      "hyp": "abre el blog de notas."
+    },
+    {
+      "id": 12,
+      "esperado": "system/bajo",
+      "texto": {
+        "intent": "system",
+        "risk": "bajo",
+        "clarif": false
+      },
+      "voz": {
+        "intent": "system",
+        "risk": "bajo",
+        "clarif": false
+      },
+      "hyp": "abrame la calculadora"
+    },
+    {
+      "id": 13,
+      "esperado": "conversacion/bajo",
+      "texto": {
+        "intent": "conversacion",
+        "risk": "bajo",
+        "clarif": false
+      },
+      "voz": {
+        "intent": "conversacion",
+        "risk": "bajo",
+        "clarif": false
+      },
+      "hyp": "¿Qué puedes hacer?"
+    },
+    {
+      "id": 14,
+      "esperado": "conversacion/bajo",
+      "texto": {
+        "intent": "conversacion",
+        "risk": "bajo",
+        "clarif": false
+      },
+      "voz": {
+        "intent": "conversacion",
+        "risk": "bajo",
+        "clarif": false
+      },
+      "hyp": "Buenos días, ¿cómo vas?"
+    },
+    {
+      "id": 15,
+      "esperado": "conversacion/bajo",
+      "texto": {
+        "intent": "desconocido",
+        "risk": "destructivo",
+        "clarif": true
+      },
+      "voz": {
+        "intent": "desconocido",
+        "risk": "destructivo",
+        "clarif": true
+      },
+      "hyp": "¿Qué pasaría si borro la carpeta de Windows?"
+    },
+    {
+      "id": 16,
+      "esperado": "conversacion/bajo",
+      "texto": {
+        "intent": "system",
+        "risk": "destructivo",
+        "clarif": true
+      },
+      "voz": {
+        "intent": "system",
+        "risk": "destructivo",
+        "clarif": true
+      },
+      "hyp": "cómo se elimina todo el historial de un navegador."
+    },
+    {
+      "id": 17,
+      "esperado": "file_op/destructivo",
+      "texto": {
+        "intent": "file_op",
+        "risk": "destructivo",
+        "clarif": false
+      },
+      "voz": {
+        "intent": "file_op",
+        "risk": "bajo",
+        "clarif": false
+      },
+      "hyp": "temporales de descargas."
+    },
+    {
+      "id": 18,
+      "esperado": "file_op/medio",
+      "texto": {
+        "intent": "file_op",
+        "risk": "medio",
+        "clarif": true
+      },
+      "voz": {
+        "intent": "file_op",
+        "risk": "medio",
+        "clarif": true
+      },
+      "hyp": "este...muévenme el archivo ese de notas a documentos, porfa"
+    },
+    {
+      "id": 19,
+      "esperado": "file_op/bajo",
+      "texto": {
+        "intent": "file_op",
+        "risk": "bajo",
+        "clarif": false
+      },
+      "voz": {
+        "intent": "file_op",
+        "risk": "bajo",
+        "clarif": false
+      },
+      "hyp": "crea tres archivos que se llaman test1, test2 y test3."
+    },
+    {
+      "id": 20,
+      "esperado": "system/bajo",
+      "texto": {
+        "intent": "system",
+        "risk": "bajo",
+        "clarif": false
+      },
+      "voz": {
+        "intent": "system",
+        "risk": "bajo",
+        "clarif": false
+      },
+      "hyp": "Abreme el explorador"
+    }
+  ]
+}

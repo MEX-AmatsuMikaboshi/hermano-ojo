@@ -1,0 +1,150 @@
+{
+  "motor": "vosk",
+  "n": 20,
+  "wer_medio": 0.213,
+  "p50": 0.46,
+  "p90": 0.6,
+  "ram_mb": 164.8,
+  "filas": [
+    {
+      "id": 1,
+      "ref": "Organiza mi carpeta de pruebas por tipo de archivo",
+      "hyp": "carpeta de pruebas por tipo de archivos",
+      "wer": 0.333,
+      "lat": 0.6
+    },
+    {
+      "id": 2,
+      "ref": "Crea un archivo que se llame notas punto txt",
+      "hyp": "punto de quiste",
+      "wer": 1.0,
+      "lat": 0.26
+    },
+    {
+      "id": 3,
+      "ref": "Mueve el archivo de gastos a la carpeta de documentos",
+      "hyp": "mueve el archivo de gastos a la carpeta de documentos",
+      "wer": 0.0,
+      "lat": 0.45
+    },
+    {
+      "id": 4,
+      "ref": "Copia las fotos de ayer a la carpeta de respaldo",
+      "hyp": "copia las fotos de ayer a la carpeta de respaldo",
+      "wer": 0.0,
+      "lat": 0.48
+    },
+    {
+      "id": 5,
+      "ref": "Lista los archivos de la sandbox",
+      "hyp": "lista los archivos de las and box",
+      "wer": 0.5,
+      "lat": 0.46
+    },
+    {
+      "id": 6,
+      "ref": "Cámbiale el nombre al archivo de tareas, ponle pendientes",
+      "hyp": "también de el nombre de archivo de tareas ponle pendientes",
+      "wer": 0.333,
+      "lat": 0.56
+    },
+    {
+      "id": 7,
+      "ref": "Borra todos los archivos temporales de la sandbox",
+      "hyp": "borra todos los archivos temporales de las han box",
+      "wer": 0.375,
+      "lat": 0.49
+    },
+    {
+      "id": 8,
+      "ref": "Elimina la carpeta de pruebas completa",
+      "hyp": "elimina la carpeta de pruebas completa",
+      "wer": 0.0,
+      "lat": 0.4
+    },
+    {
+      "id": 9,
+      "ref": "Hazme un script en python que ordene los archivos por tamaño",
+      "hyp": "hazme un script en país tom que orden de los archivos por tamaño",
+      "wer": 0.364,
+      "lat": 0.62
+    },
+    {
+      "id": 10,
+      "ref": "Explícame qué hace este código que tengo abierto",
+      "hyp": "explícame qué hace este código que tengo abierto",
+      "wer": 0.0,
+      "lat": 0.4
+    },
+    {
+      "id": 11,
+      "ref": "Abre el bloc de notas",
+      "hyp": "abre el bloc de notas",
+      "wer": 0.0,
+      "lat": 0.3
+    },
+    {
+      "id": 12,
+      "ref": "Ábreme la calculadora",
+      "hyp": "ábreme la calculador",
+      "wer": 0.333,
+      "lat": 0.34
+    },
+    {
+      "id": 13,
+      "ref": "¿Qué puedes hacer?",
+      "hyp": "qué puedes hacer",
+      "wer": 0.0,
+      "lat": 0.25
+    },
+    {
+      "id": 14,
+      "ref": "Buenos días, ¿cómo vas?",
+      "hyp": "buenos días cómo vas",
+      "wer": 0.0,
+      "lat": 0.26
+    },
+    {
+      "id": 15,
+      "ref": "¿Qué pasaría si borro la carpeta de Windows?",
+      "hyp": "qué pasaría si borró la carpeta de windows",
+      "wer": 0.0,
+      "lat": 0.46
+    },
+    {
+      "id": 16,
+      "ref": "¿Cómo se elimina todo el historial de un navegador?",
+      "hyp": "cómo se elimina todo el historial de un navegador",
+      "wer": 0.0,
+      "lat": 0.54
+    },
+    {
+      "id": 17,
+      "ref": "¿Puedes borrar los temporales de descargas?",
+      "hyp": "temporales de descargas",
+      "wer": 0.5,
+      "lat": 0.47
+    },
+    {
+      "id": 18,
+      "ref": "Este... mmm... muéveme el archivo ese de notas a documentos, porfa",
+      "hyp": "este mueven m el archivo ese de notas a documentos porfa",
+      "wer": 0.182,
+      "lat": 0.63
+    },
+    {
+      "id": 19,
+      "ref": "Crea tres archivos que se llamen test uno, test dos y test tres",
+      "hyp": "crea tres archivos que se llamen test uno test dos y test tres",
+      "wer": 0.0,
+      "lat": 0.6
+    },
+    {
+      "id": 20,
+      "ref": "Ábreme el explorador",
+      "hyp": "abra el explorador",
+      "wer": 0.333,
+      "lat": 0.3
+    }
+  ]
+}
