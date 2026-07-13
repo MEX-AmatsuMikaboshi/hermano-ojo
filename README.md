@@ -148,9 +148,20 @@ python benchmark/test_ejecutor.py   # ejecutor + lista blanca + gate: 30/30
 python benchmark/test_delegado.py   # delegación + permisos + clarificación: 29/29 (SDK mockeado)
 python benchmark/test_sistema.py    # ejecutor system: abrir apps + lista blanca: 13/13
 
-# Loop en vivo (file_op locales + delega claude_code al Agent SDK + abre apps de la lista blanca)
+# Loop en vivo por TEXTO (file_op locales + delega claude_code al Agent SDK + abre apps)
 cd router && python cli.py
+
+# Asistente de VOZ push-to-talk (Fase 3·S2): mantén F8 para hablar, suéltala para procesar
+pip install -r requirements_voz.txt   # incluye faster-whisper, pyttsx3, pynput...
+cd voz && python asistente.py
 ```
+
+**Asistente de voz** (`voz/`): stream de micrófono persistente con **pre-roll** (no se pierde el
+inicio del habla), **STT** faster-whisper small, **TTS** SAPI/Sabina es-MX, **hotkey F8** (mantener
+= hablar). Al presionar suena un pitido agudo (grabando) y al soltar uno grave (procesando). El gate
+destructivo se confirma **por voz** y solo "sí"/"confirmo" ejecutan (cualquier otra cosa, silencio o
+timeout cancelan). Configurable en `voz/config_voz.json` (hotkey, pre-roll, micrófono). El router de
+texto (`cli.py`) sigue funcionando intacto como modo alternativo.
 
 Python 3.12: `C:\Users\gabri\AppData\Local\Programs\Python\Python312\python.exe`.
 Corridas largas: desactivar suspensión (`powercfg /change standby-timeout-ac 0`), o se congelan.

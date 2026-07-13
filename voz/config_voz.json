@@ -1,0 +1,6 @@
+{
+  "hotkey": "f8",
+  "preroll_s": 0.5,
+  "device": null,
+  "_nota": "hotkey = tecla push-to-talk (nombre pynput, p.ej. f8). preroll_s = segundos de audio antes de la presión. device = índice de micrófono (null = por defecto del sistema; usa el micrófono integrado)."
+}

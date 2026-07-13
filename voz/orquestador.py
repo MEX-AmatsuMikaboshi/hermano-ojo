@@ -1,0 +1,147 @@
+"""Orquestador de voz (Fase 3 · Sesión 2) — lógica pura, sin audio.
+
+La voz es una capa de I/O DELANTE del router: este módulo NO modifica el contrato
+(clasificador → capa de riesgo → gate → ejecutores/delegado). Reutiliza las piezas
+existentes de `cli.py` (`decision_despacho`, `_ejecutar_o_delegar`, `_merge`,
+`_delegar_default`) y solo cambia CÓMO se pregunta/responde: por voz.
+
+Depende de un objeto `voz` con dos métodos (inyectable en tests):
+  - `hablar(texto)`            -> reproduce TTS (bloqueante; canal único)
+  - `preguntar(texto) -> str|None` -> habla, captura por PTT, transcribe; None si
+                                       timeout / sin captura / error de STT
+
+Política del gate por voz (más estricta que la de teclado): SOLO 'sí' o 'confirmo'
+(normalizados) aprueban. Silencio, timeout, texto vacío, error de STT o cualquier
+otra palabra CANCELAN. Un STT que oye mal solo puede cancelar de más, nunca aprobar.
+"""
+import os
+import re
+import sys
+import unicodedata
+from pathlib import Path
+
+os.environ.setdefault("HO_PROMPT_VERSION", "v2")   # motor decidido = gemma + v2
+sys.path.insert(0, str(Path(__file__).parent.parent / "router"))
+
+from riesgo import aplicar
+from log import registrar
+from config import SANDBOX, DIRECTORIOS_PERMITIDOS
+from cli import decision_despacho, _ejecutar_o_delegar, _merge, _delegar_default
+
+CONFIRMACIONES = {"si", "confirmo"}       # exactas (tras normalizar)
+TIMEOUT_RESPUESTA = 15                     # s sin PTT -> cancela / aborta
+
+
+def normalizar(texto):
+    """minúsculas, sin acentos ni puntuación, espacios colapsados."""
+    t = unicodedata.normalize("NFD", (texto or "").lower())
+    t = "".join(c for c in t if unicodedata.category(c) != "Mn")
+    t = re.sub(r"[^\w\s]", " ", t)
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def es_valida(texto):
+    """True si la transcripción sirve como orden (≥2 palabras). Para el enunciado
+    inicial; las respuestas de clarificación pueden ser de 1 palabra."""
+    return bool(texto) and len(str(texto).split()) >= 2
+
+
+def confirmar_voz(respuesta):
+    """True SOLO si la respuesta normalizada es exactamente 'si' o 'confirmo'.
+    None / vacío / cualquier otra cosa -> False (cancela)."""
+    if not respuesta:
+        return False
+    return normalizar(respuesta) in CONFIRMACIONES
+
+
+def construir_anuncio_gate(final, comando):
+    """Frase corta que dice QUÉ se va a ejecutar antes de pedir confirmación."""
+    objeto = (final.params.target or "").strip() or "eso"
+    return (f"Voy a {final.action} {objeto}. Es destructivo. "
+            f"Mantén la tecla y di sí o confirmo para ejecutar.")
+
+
+def resumen_hablado(estado, resultado, error):
+    """Respuesta hablada CORTA (una frase; nunca lee JSONs ni rutas)."""
+    if estado == "rechazada":
+        # Distinguir "no es una acción ejecutable" (conversacion/desconocido) de un
+        # rechazo por lista blanca/seguridad: el primero no debe sonar a bloqueo.
+        if error and "no ejecutable" in error:
+            return "Eso no es una acción que pueda ejecutar todavía."
+        return "No pude hacerlo, quedó fuera de lo permitido."
+    return {
+        "ejecutada": "Listo, hecho.",
+        "gateada-confirmada": "Listo, hecho.",
+        "delegada-ejecutada": "Listo, terminé la tarea.",
+        "gateada-cancelada": "Cancelado, no ejecuté nada.",
+        "no-soportada": "Eso todavía no lo puedo hacer.",
+        "delegada-error": "Hubo un error al hacer la tarea.",
+    }.get(estado, "Listo.")
+
+
+def _echo(etiqueta, cruda, final):
+    print(f"[{etiqueta}] modelo={cruda.intent}/{cruda.action}/{cruda.risk} "
+          f"-> post-capa={final.intent}/{final.risk} decision={decision_despacho(final)}")
+
+
+def _despachar(final, comando, voz, base, permitidos, delegar_fn, extra, historial):
+    """Ejecuta/delega o gatea por voz, registra y habla el resultado."""
+    if decision_despacho(final) == "GATEADA":
+        resp = voz.preguntar(construir_anuncio_gate(final, comando))
+        if not confirmar_voz(resp):
+            e = registrar(comando, final, "gateada-cancelada",
+                          resultado=f"cancelada por voz (respuesta: {resp!r})",
+                          extra=extra, ruta=historial)
+            voz.hablar(resumen_hablado("gateada-cancelada", None, None))
+            return e
+        estado, res, err, det = _ejecutar_o_delegar(
+            final, comando, base, permitidos, True, delegar_fn, "gateada-confirmada")
+    else:  # LISTA
+        estado, res, err, det = _ejecutar_o_delegar(
+            final, comando, base, permitidos, False, delegar_fn, "ejecutada")
+
+    e = registrar(comando, final, estado, resultado=res, error=err,
+                  extra=_merge(extra, det), ruta=historial)
+    voz.hablar(resumen_hablado(estado, res, err))
+    return e
+
+
+def atender_voz(comando, transcripcion_cruda, clasificar_fn, voz,
+                base=None, permitidos=None, delegar_fn=None, historial=None):
+    """Orquesta una orden por voz: clasifica -> capa -> [clarifica 1 ciclo | gate | ejecuta].
+
+    `clasificar_fn(texto) -> (Clasificacion, latencia)`. Registra en historial.jsonl con
+    canal='voz' y la transcripción cruda. Devuelve la entrada de log.
+    """
+    base = base if base is not None else SANDBOX
+    permitidos = permitidos if permitidos is not None else DIRECTORIOS_PERMITIDOS
+    delegar_fn = delegar_fn if delegar_fn is not None else _delegar_default
+    extra = {"canal": "voz", "transcripcion_cruda": transcripcion_cruda}
+
+    cruda, _ = clasificar_fn(comando)
+    final = aplicar(cruda, comando)
+    _echo("orden", cruda, final)
+
+    if decision_despacho(final) == "CLARIFICACION":
+        resp = voz.preguntar(final.clarification_needed)
+        if not resp:   # timeout / vacío / error de STT -> abortar
+            e = registrar(comando, final, "clarificación-sin-resolver",
+                          resultado="sin respuesta válida a la aclaración",
+                          extra=extra, ruta=historial)
+            voz.hablar("No te entendí, cancelo la orden.")
+            return e
+        enriquecido = f"{comando}. Aclaración: {resp}"
+        cruda2, _ = clasificar_fn(enriquecido)
+        final2 = aplicar(cruda2, enriquecido)
+        _echo("re-clasificacion", cruda2, final2)
+        ctx = {**extra, "orden_original": comando,
+               "pregunta": final.clarification_needed, "respuesta": resp}
+        if decision_despacho(final2) == "CLARIFICACION":
+            e = registrar(enriquecido, final2, "clarificación-sin-resolver",
+                          resultado="doble clarificación: se aborta (un solo ciclo)",
+                          extra=ctx, ruta=historial)
+            voz.hablar("Sigo sin entender, cancelo la orden.")
+            return e
+        return _despachar(final2, enriquecido, voz, base, permitidos, delegar_fn, ctx, historial)
+
+    return _despachar(final, comando, voz, base, permitidos, delegar_fn, extra, historial)

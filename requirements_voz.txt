@@ -6,8 +6,9 @@ piper-tts          # TTS es_MX (trae su propio espeak-ng)
 pyttsx3            # TTS SAPI/Sabina es-MX (línea base)
 kokoro             # TTS es (PyTorch CPU) — dependencia pesada
 misaki             # G2P de kokoro
-sounddevice        # grabación por micrófono
+sounddevice        # grabación por micrófono + reproducción de pitidos
 soundfile          # I/O de WAV
 numpy
 jiwer              # cálculo de WER
 psutil             # RAM pico
+pynput             # hotkey global push-to-talk (F8), sin admin  (Fase 3 · S2)

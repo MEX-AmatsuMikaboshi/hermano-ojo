@@ -1,0 +1,167 @@
+"""Asistente de voz push-to-talk (Fase 3 · Sesión 2) — entrada principal.
+
+Loop de estados:  IDLE → (F8 mantenida) CAPTURANDO → PROCESANDO (STT → router) →
+[EJECUTA y habla | GATE por voz | CLARIFICACIÓN por voz] → IDLE.
+
+Un solo canal de audio: mientras suena el TTS no hay captura. La voz se SUMA a la
+observabilidad de consola, no la sustituye. El router (clasificador → capa → gate →
+ejecutores/delegado) se reutiliza intacto vía `orquestador.atender_voz`.
+
+Uso:  cd voz && python asistente.py       (mantén F8 para hablar; Ctrl+C para salir)
+"""
+import os
+os.environ.setdefault("HO_PROMPT_VERSION", "v2")
+import json
+import time
+import statistics
+from pathlib import Path
+
+from orquestador import atender_voz, es_valida, TIMEOUT_RESPUESTA
+from stt import STT
+from tts import VozTTS
+from captura import CapturaPTT
+from sonidos import Sonidos
+
+CONFIG = Path(__file__).parent / "config_voz.json"
+
+
+def cargar_config():
+    cfg = {"hotkey": "f8", "preroll_s": 0.5, "device": None}
+    if CONFIG.exists():
+        try:
+            cfg.update({k: v for k, v in json.loads(CONFIG.read_text(encoding="utf-8")).items()
+                        if not k.startswith("_")})
+        except Exception as e:
+            print(f"[config] no se pudo leer config_voz.json ({e}); uso valores por defecto")
+    return cfg
+
+
+def elegir_dispositivo(preset=None):
+    """Lista micrófonos y deja elegir uno (como grabar_set.py). Enter = default."""
+    import sounddevice as sd
+    print("\n=== Micrófonos disponibles ===")
+    entradas = []
+    try:
+        default_in = sd.default.device[0]
+    except Exception:
+        default_in = None
+    for i, d in enumerate(sd.query_devices()):
+        if d["max_input_channels"] > 0:
+            entradas.append(i)
+            marca = "  <- default del sistema" if i == default_in else ""
+            print(f"  [{i}] {d['name']} ({int(d['default_samplerate'])} Hz){marca}")
+    if preset is not None:
+        print(f"(config_voz.json fija device={preset})")
+        return preset
+    print("Elige el micrófono INTEGRADO de la laptop (Realtek Microphone Array).")
+    resp = input("Número (Enter = default del sistema): ").strip()
+    if not resp:
+        return None
+    try:
+        idx = int(resp)
+        if idx in entradas:
+            return idx
+    except ValueError:
+        pass
+    print("  -> no válido, uso el default del sistema.")
+    return None
+
+
+def prueba_microfono(device, sr=16000, seg=2.0):
+    """Graba unos segundos y reporta el nivel pico para confirmar que el mic capta."""
+    import sounddevice as sd
+    import numpy as np
+    print(f"\nProbando micrófono {seg:.0f} s... habla algo ahora.")
+    try:
+        audio = sd.rec(int(sr * seg), samplerate=sr, channels=1, dtype="float32", device=device)
+        sd.wait()
+    except Exception as e:
+        print(f"  no se pudo grabar en ese dispositivo: {e}")
+        return 0.0
+    pico = float(np.abs(audio).max())
+    estado = "OK, te escucha" if pico > 0.02 else "MUY BAJO: ¿es el mic correcto? ¿está muteado?"
+    print(f"  nivel pico: {pico:.3f}  -> {estado}")
+    return pico
+
+
+class Voz:
+    """Interfaz de voz que consume el orquestador: hablar() y preguntar()."""
+
+    def __init__(self, tts, captura, stt):
+        self.tts = tts
+        self.captura = captura
+        self.stt = stt
+
+    def hablar(self, texto):
+        print(f"[TTS] {texto}")
+        self.tts.hablar(texto)
+
+    def preguntar(self, texto):
+        """Habla la pregunta, captura la respuesta por PTT (con timeout) y transcribe."""
+        self.hablar(texto)
+        audio = self.captura.capturar_una_orden(timeout=TIMEOUT_RESPUESTA)
+        if audio is None:
+            print("[voz] sin respuesta (timeout)")
+            return None
+        txt = self.stt.transcribir(audio)
+        print(f"[STT respuesta] {txt!r}")
+        return txt or None
+
+
+def main():
+    from clasificador import clasificar   # import diferido (router / ollama)
+    cfg = cargar_config()
+
+    # Elegir micrófono y confirmar que capta ANTES de cargar nada pesado.
+    device = elegir_dispositivo(cfg["device"])
+    while True:
+        pico = prueba_microfono(device)
+        if pico > 0.02:
+            break
+        r = input("Nivel bajo. Enter = reelegir micrófono, s = seguir igual: ").strip().lower()
+        if r == "s":
+            break
+        device = elegir_dispositivo(None)
+
+    print("\nCargando STT faster-whisper small (una vez)...")
+    stt = STT("small")
+    tts = VozTTS()
+    captura = CapturaPTT(preroll_s=cfg["preroll_s"], hotkey=cfg["hotkey"],
+                         device=device, sonidos=Sonidos())
+    captura.iniciar_stream()
+    voz = Voz(tts, captura, stt)
+    clasificar_fn = lambda c: clasificar(c, modelo="gemma3:4b")
+
+    print(f"\n=== Asistente de voz listo. Mantén {cfg['hotkey'].upper()} para hablar. "
+          f"Ctrl+C para salir. ===\n")
+    tts.hablar("Asistente listo.")
+
+    latencias = []
+    try:
+        while True:
+            audio = captura.capturar_una_orden()          # bloquea hasta soltar F8 (con pitidos)
+            t0 = time.time()                               # tecla soltada -> empieza el reloj
+            import numpy as _np
+            _pico = float(_np.abs(audio).max()) if len(audio) else 0.0
+            print(f"\n[captura] {len(audio) / 16000:.1f} s, nivel {_pico:.2f}")
+            texto = stt.transcribir(audio)
+            print(f"[STT] {texto!r}")
+            if not es_valida(texto):
+                voz.hablar("No te entendí, repite por favor.")
+                continue
+            print("[procesando la orden con gemma (~10 s)...]")
+            atender_voz(texto, texto, clasificar_fn, voz)
+            lat = time.time() - t0                         # -> fin de la respuesta hablada
+            latencias.append(lat)
+            print(f"[latencia total] {lat:.1f} s")
+    except KeyboardInterrupt:
+        print("\nSaliendo...")
+    finally:
+        captura.cerrar()
+        if latencias:
+            print(f"\nLatencia total por orden — p50: {statistics.median(latencias):.1f} s "
+                  f"(n={len(latencias)}, min={min(latencias):.1f}, max={max(latencias):.1f})")
+
+
+if __name__ == "__main__":
+    main()
