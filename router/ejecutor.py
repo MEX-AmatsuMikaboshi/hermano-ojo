@@ -40,6 +40,9 @@ _ALIAS_RAIZ = {
     "mi carpeta sandbox", "la carpeta sandbox", "carpeta de sandbox",
     "todo", "todo lo de la sandbox", "todo el sandbox", "todo el contenido",
     "aqui", "aca", "esta carpeta", "el directorio actual",
+    # El sandbox ES el área de trabajo/pruebas del usuario: estos lo nombran.
+    "carpeta de pruebas", "mi carpeta de pruebas", "la carpeta de pruebas",
+    "carpeta de prueba", "pruebas",
 }
 
 
@@ -57,10 +60,16 @@ def _resolver_objetivo(param, base, permitidos) -> Path:
 
 # --- Acciones del MVP -------------------------------------------------------
 
-def crear_archivo(nombre, contenido, base, permitidos) -> Resultado:
+def crear_archivo(nombre, contenido, base, permitidos, destino=None) -> Resultado:
     if not nombre:
         return Resultado(False, "rechazada", "Falta el nombre del archivo a crear.")
-    ruta = resolver_y_validar(nombre, base, permitidos)
+    if destino:
+        # `destino` es la subcarpeta destino (alias de raíz o ruta relativa al
+        # sandbox); el archivo se crea ahí. Se valida contra la lista blanca.
+        dir_destino = _resolver_objetivo(destino, base, permitidos)
+        ruta = resolver_y_validar(Path(nombre).name, base=dir_destino, permitidos=permitidos)
+    else:
+        ruta = resolver_y_validar(nombre, base, permitidos)
     if ruta.exists():
         return Resultado(False, "rechazada",
                          f"'{ruta.name}' ya existe; usa sobrescribir para reemplazarlo.")
@@ -203,7 +212,7 @@ def ejecutar(clas: Clasificacion, base=None, permitidos=None, confirmado=False) 
     p = clas.params
     try:
         if canonica == "crear":
-            return crear_archivo(p.target, p.content, base, permitidos)
+            return crear_archivo(p.target, p.content, base, permitidos, p.destination)
         if canonica == "listar":
             return listar(p.target, base, permitidos)
         if canonica == "mover":

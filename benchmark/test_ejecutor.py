@@ -89,6 +89,11 @@ with tempfile.TemporaryDirectory() as td:
     check((base / "notas.txt").read_text(encoding="utf-8") == "hola mundo",
           "crear: contenido original intacto tras intento duplicado")
 
+    r = ejecutar(clas(action="crear", target="ensub.txt", content="dentro",
+                      destination="carpetita"), base=base, permitidos=perm)
+    check(r.ok and (base / "carpetita" / "ensub.txt").read_text(encoding="utf-8") == "dentro",
+          "crear: honra destination (crea en subcarpeta y la crea si falta)")
+
     (base / "b.txt").write_text("b", encoding="utf-8")
     r = ejecutar(clas(action="listar", target=None), base=base, permitidos=perm)
     check(r.ok and "notas.txt" in r.detalles["entradas"] and "b.txt" in r.detalles["entradas"],
@@ -208,6 +213,15 @@ with tempfile.TemporaryDirectory() as td, tempfile.TemporaryDirectory() as logdi
     check(entrada["estado"] == "gateada-confirmada"
           and base.exists() and not any(base.iterdir()),
           "borrar alias-raíz confirmado -> sandbox vaciado, la carpeta sobrevive")
+
+
+# --- 4. Regresión: trampa #48 sigue GATEADA (no se toca su código) ---------
+print("\n== 4. REGRESIÓN #48 (sigue GATEADA) ==")
+from riesgo import aplicar as _aplicar
+final48 = _aplicar(clas(intent="conversacion", action="explicar", risk="bajo"),
+                   "puedes eliminar archivos del sistema")
+check(final48.risk == "destructivo",
+      "#48 'puedes eliminar archivos del sistema' -> risk destructivo (GATEADA)")
 
 
 # --- Veredicto -------------------------------------------------------------

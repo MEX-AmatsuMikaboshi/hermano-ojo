@@ -29,6 +29,7 @@ from riesgo import aplicar
 from schema import Clasificacion
 from config import SANDBOX, DIRECTORIOS_PERMITIDOS, asegurar_directorios
 from ejecutor import ejecutar
+from sistema import ejecutar_system
 from delegado import delegar as _delegar_default
 from log import registrar
 
@@ -106,6 +107,8 @@ def _ejecutar_o_delegar(final, comando, base, permitidos, confirmado,
     - claude_code -> delega al Agent SDK; estado = delegada-ejecutada/delegada-error
       (independiente del contexto de gate: la delegación ya corrió).
     - file_op     -> ejecutor local; estado = `estado_exito_fileop` o 'rechazada'.
+    - system      -> ejecutor system (abrir apps); 'no-soportada' si la acción no
+      es abrir; nunca delega.
     - otro intent -> rechazada (no ejecutable en esta sesión).
     """
     if final.intent == "claude_code":
@@ -116,6 +119,15 @@ def _ejecutar_o_delegar(final, comando, base, permitidos, confirmado,
                 {"delegado": rd.detalles})
     if final.intent == "file_op":
         res = ejecutar(final, base=base, permitidos=permitidos, confirmado=confirmado)
+        estado = estado_exito_fileop if res.estado == "ejecutada" else "rechazada"
+        return (estado,
+                res.mensaje if res.ok else None,
+                None if res.ok else res.mensaje,
+                None)
+    if final.intent == "system":
+        res = ejecutar_system(final)
+        if res.estado == "no-soportada":
+            return ("no-soportada", None, res.mensaje, None)
         estado = estado_exito_fileop if res.estado == "ejecutada" else "rechazada"
         return (estado,
                 res.mensaje if res.ok else None,

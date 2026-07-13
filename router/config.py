@@ -25,6 +25,47 @@ class RutaNoPermitida(Exception):
     """Se intentó actuar sobre una ruta fuera de la lista blanca."""
 
 
+# --- Aplicaciones permitidas (Objetivo A, Fase 2 · Sesión 3) ----------------
+# Lista blanca de apps que el ejecutor `system` puede abrir. Mapeo alias (lo que
+# dice el usuario) -> ejecutable. Solo "abrir app"; el resto de acciones system
+# (volumen, brillo, apagar) queda diferido a Fase 5. Ampliar aquí con apps reales.
+APLICACIONES_PERMITIDAS = {
+    "bloc de notas": "notepad.exe",
+    "blocdenotas": "notepad.exe",
+    "notepad": "notepad.exe",
+    "calculadora": "calc.exe",
+    "calc": "calc.exe",
+    "explorador": "explorer.exe",
+    "explorador de archivos": "explorer.exe",
+    "explorer": "explorer.exe",
+    "paint": "mspaint.exe",
+    "mspaint": "mspaint.exe",
+}
+
+# Artículos/muletillas iniciales a quitar del alias ("abre el bloc de notas").
+_ARTICULOS_APP = ("el ", "la ", "los ", "las ", "mi ", "un ", "una ")
+
+
+class AppNoPermitida(Exception):
+    """Se intentó abrir una app fuera de la lista blanca de aplicaciones."""
+
+
+def resolver_app(nombre) -> str:
+    """Devuelve el ejecutable para un alias de app, o levanta `AppNoPermitida`.
+
+    Normaliza (minúsculas, espacios colapsados) y tolera un artículo inicial.
+    """
+    clave = " ".join((nombre or "").lower().split())
+    if clave in APLICACIONES_PERMITIDAS:
+        return APLICACIONES_PERMITIDAS[clave]
+    for art in _ARTICULOS_APP:
+        if clave.startswith(art) and clave[len(art):] in APLICACIONES_PERMITIDAS:
+            return APLICACIONES_PERMITIDAS[clave[len(art):]]
+    raise AppNoPermitida(
+        f"La app '{nombre}' no está en la lista blanca de aplicaciones. No se abre."
+    )
+
+
 def asegurar_directorios(permitidos=None) -> None:
     """Crea los directorios permitidos si no existen (nunca borra nada)."""
     for d in (permitidos or DIRECTORIOS_PERMITIDOS):

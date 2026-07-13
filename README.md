@@ -5,7 +5,7 @@ Claude Code. Se construye en 5 fases. Este README es el mapa maestro del proyect
 recorrido hecho, el estado actual y lo pendiente. El detalle de cada fase está en su
 propio documento (ver §Documentos).
 
-> **Última actualización:** 12/07/2026 (**Fase 2 · Sesión 2**: delegación a Claude Code vía Agent SDK + resolución de clarificaciones).
+> **Última actualización:** 13/07/2026 (**FASE 2 CERRADA** · Sesión 3: ejecutor `system` acotado + validación integral).
 > **Hardware objetivo:** laptop i5-8250U, 16 GB, **CPU-only** — la restricción que domina todas las decisiones.
 
 ---
@@ -105,19 +105,21 @@ hermano-ojo/
 │   ├── schema.py               # Pydantic Clasificacion — CONGELADO
 │   ├── clasificador.py         # clasificar() vía ollama.chat; prompt por HO_PROMPT_VERSION; num_predict:512
 │   ├── riesgo.py               # capa determinista formal
-│   ├── config.py               # lista blanca de directorios + resolver_y_validar (Fase 2·S1)
+│   ├── config.py               # lista blanca de directorios + apps + resolver_y_validar/resolver_app
 │   ├── ejecutor.py             # ejecuta file_op en Python puro dentro de la lista blanca (Fase 2·S1)
 │   ├── delegado.py             # delega claude_code al Agent SDK (cwd=sandbox, permisos por lista blanca) (Fase 2·S2)
+│   ├── sistema.py              # ejecutor system acotado: abrir apps de la lista blanca (Fase 2·S3)
 │   ├── log.py                  # historial.jsonl append-only de toda orden (Fase 2·S1)
-│   └── cli.py                  # atender: clasifica→capa→[ejecuta|delega|gate|clarifica]→log; MOTOR=gemma3:4b + v2
+│   └── cli.py                  # atender: clasifica→capa→[ejecuta|delega|abre app|gate|clarifica]→log; MOTOR=gemma3:4b + v2
 ├── benchmark/
 │   ├── comandos.jsonl          # 50 casos anotados
 │   ├── correr.py               # harness; respaldo incremental parcial.json
 │   ├── lanzar_benchmark.py     # lanza correr.py desacoplado
 │   ├── test_riesgo.py          # prueba retroactiva de la capa (12/12 FN)
 │   ├── test_trampa.py          # regla de trampas (13/13 unit)
-│   ├── test_ejecutor.py        # ejecutor + lista blanca + gate (30/30) (Fase 2·S1)
+│   ├── test_ejecutor.py        # ejecutor + lista blanca + gate + destination + #48 (32/32) (Fase 2·S1/S3)
 │   ├── test_delegado.py        # delegación + permisos + clarificación (29/29, SDK mockeado) (Fase 2·S2)
+│   ├── test_sistema.py         # ejecutor system: abrir apps + lista blanca (13/13) (Fase 2·S3)
 │   ├── capa_riesgo_prototipo.py# prototipo original (superado por router/riesgo.py)
 │   └── resultados/             # 6 corridas (JSON + logs)
 ├── sandbox/                    # ÚNICO directorio permitido al ejecutor (área de trabajo; runtime)
@@ -144,8 +146,9 @@ python benchmark/test_riesgo.py     # capa: 12/12 FN
 python benchmark/test_trampa.py     # regla de trampas: 13/13
 python benchmark/test_ejecutor.py   # ejecutor + lista blanca + gate: 30/30
 python benchmark/test_delegado.py   # delegación + permisos + clarificación: 29/29 (SDK mockeado)
+python benchmark/test_sistema.py    # ejecutor system: abrir apps + lista blanca: 13/13
 
-# Loop en vivo (ejecuta file_op reales dentro de sandbox/; delega claude_code al Agent SDK)
+# Loop en vivo (file_op locales + delega claude_code al Agent SDK + abre apps de la lista blanca)
 cd router && python cli.py
 ```
 
@@ -178,12 +181,17 @@ Detalle: [`FASE1_SESION5.md`](FASE1_SESION5.md).
 - ✅ **Dos bugs reales de integración del SDK** encontrados por el e2e (no por los mocks) y corregidos: `can_use_tool` exige modo streaming; `query()` one-shot cierra el canal de permisos → se usa `ClaudeSDKClient`.
 - **Validación:** 72 asserts unitarios (4 suites, incl. `test_delegado` 29/29) + 3 e2e reales con gemma3:4b y delegación real. El e2e (c2) demostró en vivo la denegación de un acceso fuera del sandbox por el delegado. Detalle: [`FASE2_SESION2.md`](FASE2_SESION2.md).
 
-## Pendiente (Fase 2 — Sesión 3 en adelante)
+### Fase 2 — Sesión 3 · 13/07/2026 (ejecutor system + cierre) · **FASE 2 CERRADA**
 
-1. **`intent=system`** (abrir programas, volumen, apagar): aún sin ejecutor.
-2. Ejecutor: resolución semántica de rutas en lenguaje natural (hoy `target` se trata como ruta relativa al sandbox); ampliar la lista blanca es decisión explícita del usuario.
-3. Endurecer el delegado: acotar `Bash` por ruta / sandbox de SO; elegir modelo del delegado para abaratar coste.
-4. Limitaciones vivas: trampa #48 no recuperable (misma forma que orden legítima); anotación #18 pendiente.
+- ✅ **Ejecutor `system` acotado** (`sistema.py`): solo **abrir apps** de la lista blanca (`config.APLICACIONES_PERMITIDAS`, alias→ejecutable); lanzamiento **desacoplado** (sin bloquear el CLI, sin `shell=True`, sin admin). App fuera de lista → RECHAZADA; acción system ≠ abrir → `no-soportada`.
+- ✅ **Heredadas menores**: bug `crear`/`destination` arreglado y testeado; #18 revisada (anotación correcta, aceptada); #48 verificada GATEADA (sin tocar su código).
+- ✅ **Validación integral (a–h)**: 5 suites en verde (**87 asserts** + 12/12 FN) + 8 e2e reales con gemma3:4b (organizar, borrar gate ambas ramas, delegación, clarificación, abrir bloc de notas, app fuera rechazada, perímetro local **y** delegado respetado). Detalle: [`FASE2_SESION3.md`](FASE2_SESION3.md) · resumen de fase: [`FASE2_CIERRE.md`](FASE2_CIERRE.md).
+
+## Siguiente: Fase 3 — voz push-to-talk
+
+La voz es una **capa de I/O por delante del router** (STT → texto → `atender` → resultado → TTS), sin tocar el contrato del router. Decidido: **push-to-talk por hotkey antes que wake word**. Candidatos STT/TTS (faster-whisper; Parakeet/Kokoro **por verificar en el hardware CPU-only**). Handoff completo: [`../HANDOFF_hermano-ojo_fase3.md`](../HANDOFF_hermano-ojo_fase3.md).
+
+**Diferidas (con destino):** resto de acciones `system` → Fase 5; endurecer el delegado (acotar Bash / sandbox de SO); trampa #48 (GATEADA, trade-off consciente). Detalle en [`FASE2_CIERRE.md`](FASE2_CIERRE.md).
 
 Handoff detallado de arranque: [`../HANDOFF_hermano-ojo_fase2.md`](../HANDOFF_hermano-ojo_fase2.md).
 
