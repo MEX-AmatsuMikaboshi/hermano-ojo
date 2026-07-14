@@ -13,6 +13,13 @@ Depende de un objeto `voz` con dos métodos (inyectable en tests):
 Política del gate por voz (más estricta que la de teclado): SOLO 'sí' o 'confirmo'
 (normalizados) aprueban. Silencio, timeout, texto vacío, error de STT o cualquier
 otra palabra CANCELAN. Un STT que oye mal solo puede cancelar de más, nunca aprobar.
+
+Fase 4 · Sesión 1: se agregaron llamadas a `notificador.notificar(tipo, datos)` en
+los puntos de transición (procesando/gateado/clarificacion/tarea_en_fondo/anuncio)
+para que la UI observe el estado real — SON SOLO HOOKS DE OBSERVABILIDAD, no alteran
+ninguna condición de despacho existente. El gate y la clarificación siguen resolviendo
+por el MISMO `voz.preguntar()` de siempre; ahora ese método (en `asistente.py`) también
+puede resolver por una respuesta de la UI vía `notificador.registrar_espera_entrada`.
 """
 import os
 import re
@@ -27,6 +34,7 @@ from riesgo import aplicar
 from log import registrar
 from config import SANDBOX, DIRECTORIOS_PERMITIDOS
 from cli import decision_despacho, _ejecutar_o_delegar, _merge, _delegar_default
+from notificador import notificar
 
 CONFIRMACIONES = {"si", "confirmo"}       # exactas (tras normalizar)
 TIMEOUT_RESPUESTA = 15                     # s sin PTT -> cancela / aborta
@@ -101,6 +109,7 @@ def _delegar_en_fondo(final, comando, voz, base, permitidos, fondo, extra, histo
     e = registrar(comando, final, "delegada-en-fondo",
                   resultado="delegación lanzada en fondo; el resultado se anuncia en IDLE",
                   extra=extra, ruta=historial)
+    notificar("tarea_en_fondo", {"orden": comando, "descripcion": fondo.descripcion})
     voz.hablar("Va, se lo encargué a Claude Code. Te aviso cuando termine.")
     return e
 
@@ -113,7 +122,9 @@ def _despachar(final, comando, voz, base, permitidos, delegar_fn, extra, histori
     post-gate; sin `fondo` se conserva el camino síncrono (compat y tests).
     """
     if decision_despacho(final) == "GATEADA":
-        resp = voz.preguntar(construir_anuncio_gate(final, comando))
+        pregunta_gate = construir_anuncio_gate(final, comando)
+        notificar("gateado", {"orden": comando, "pregunta": pregunta_gate})
+        resp = voz.preguntar(pregunta_gate)
         if not confirmar_voz(resp):
             e = registrar(comando, final, "gateada-cancelada",
                           resultado=f"cancelada por voz (respuesta: {resp!r})",
@@ -151,6 +162,8 @@ def anunciar_pendientes(voz, historial=None, cola=None):
                   {"tipo": ev["tipo"], "datos": ev["datos"]},
                   "anuncio", ruta=historial,
                   extra={"canal": "proactivo", "publicado": ev["timestamp"]})
+        notificar("anuncio", {"tipo_evento": ev["tipo"], "mensaje": ev["mensaje_hablable"],
+                              "datos": ev["datos"]})
         voz.hablar(ev["mensaje_hablable"])
         hablados += 1
     return hablados
@@ -171,11 +184,13 @@ def atender_voz(comando, transcripcion_cruda, clasificar_fn, voz,
     delegar_fn = delegar_fn if delegar_fn is not None else _delegar_default
     extra = {"canal": "voz", "transcripcion_cruda": transcripcion_cruda}
 
+    notificar("procesando", {"comando": comando, "transcripcion_cruda": transcripcion_cruda})
     cruda, _ = clasificar_fn(comando)
     final = aplicar(cruda, comando)
     _echo("orden", cruda, final)
 
     if decision_despacho(final) == "CLARIFICACION":
+        notificar("clarificacion", {"orden": comando, "pregunta": final.clarification_needed})
         resp = voz.preguntar(final.clarification_needed)
         if not resp:   # timeout / vacío / error de STT -> abortar
             e = registrar(comando, final, "clarificación-sin-resolver",

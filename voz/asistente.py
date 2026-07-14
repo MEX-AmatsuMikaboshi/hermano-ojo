@@ -1,4 +1,4 @@
-"""Asistente de voz push-to-talk (Fase 3 · Sesión 3) — entrada principal.
+"""Asistente de voz push-to-talk (Fase 4 · Sesión 1) — entrada principal.
 
 Loop de estados:  IDLE → (F8 mantenida) CAPTURANDO → PROCESANDO (STT → router) →
 [EJECUTA y habla | GATE por voz | CLARIFICACIÓN por voz | DELEGA EN FONDO] → IDLE.
@@ -8,6 +8,12 @@ Sesión 3: en IDLE el loop drena la cola de eventos y habla los anuncios proacti
 usa un timeout corto para volver a IDLE y anunciar; un anuncio NUNCA interrumpe
 una orden en curso (la cola espera). Las órdenes claude_code se delegan en fondo
 (respuesta inmediata); las locales pueden ejecutarse mientras tanto.
+
+Sesión 4 · S1: el loop se extrajo a `ejecutar_bucle()` para que la UI (pywebview,
+`ui\\ventana.py`) y la consola compartan EXACTAMENTE el mismo código — la UI es un
+observador vía `notificador.notificar()`, cero lógica propia. Con o sin ventana
+(`config_voz.json: "ui": true/false`) el comportamiento del pipeline es idéntico;
+sin ventana es exactamente el de cierre de Fase 3 (misma función, mismos prints).
 
 Un solo canal de audio: mientras suena el TTS no hay captura. La voz se SUMA a la
 observabilidad de consola, no la sustituye. El router (clasificador → capa → gate →
@@ -20,16 +26,22 @@ en fondo casi siempre se interrumpe ahí mismo. El asistente AVISA, espera el hi
 quedó la tarea antes de cerrarse: cancelación limpia y avisada, no silenciosa.
 
 Uso:  cd voz && python asistente.py       (mantén F8 para hablar; Ctrl+C para salir)
+      config_voz.json: "ui": true         (abre la ventana; Sesión 1, sin estética)
 """
 import os
 os.environ.setdefault("HO_PROMPT_VERSION", "v2")
 import json
+import sys
+import threading
 import time
 import statistics
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).parent.parent / "ui"))   # ui/ventana, ui/puente
+
 from orquestador import atender_voz, anunciar_pendientes, es_valida, TIMEOUT_RESPUESTA
 from fondo import DelegadorFondo
+from notificador import notificar, registrar_espera_entrada, cancelar_espera_entrada, PROCESANDO
 from stt import STT
 from tts import VozTTS
 from captura import CapturaPTT
@@ -42,7 +54,8 @@ CONFIG = Path(__file__).parent / "config_voz.json"
 
 
 def cargar_config():
-    cfg = {"hotkey": "f8", "preroll_s": 0.5, "device": None, "device_salida": None}
+    cfg = {"hotkey": "f8", "preroll_s": 0.5, "device": None, "device_salida": None,
+           "ui": False}
     if CONFIG.exists():
         try:
             cfg.update({k: v for k, v in json.loads(CONFIG.read_text(encoding="utf-8")).items()
@@ -101,7 +114,15 @@ def prueba_microfono(device, sr=16000, seg=2.0):
 
 
 class Voz:
-    """Interfaz de voz que consume el orquestador: hablar() y preguntar()."""
+    """Interfaz de voz que consume el orquestador: hablar() y preguntar().
+
+    `preguntar()` es el ÚNICO punto de código que resuelve tanto el gate como la
+    clarificación (lo usan `_despachar` y `atender_voz` en orquestador.py). Fase 4
+    · S1: además de capturar por PTT, ahora TAMBIÉN escucha una respuesta de la UI
+    por el mismo canal (`notificador.registrar_espera_entrada`) — mic y UI compiten;
+    la PRIMERA respuesta que llega gana y la otra se descarta sin efecto. La UI no
+    tiene una implementación distinta del gate: usa este mismo método.
+    """
 
     def __init__(self, tts, captura, stt):
         self.tts = tts
@@ -110,25 +131,71 @@ class Voz:
 
     def hablar(self, texto):
         print(f"[TTS] {texto}")
+        notificar("habla", {"texto": texto})
         self.tts.hablar(texto)
 
     def preguntar(self, texto):
-        """Habla la pregunta, captura la respuesta por PTT (con timeout) y transcribe."""
+        """Habla la pregunta y espera una respuesta por PTT+STT O por la UI —
+        lo que llegue primero (con timeout). None si nadie respondió a tiempo."""
         self.hablar(texto)
-        audio = self.captura.capturar_una_orden(timeout=TIMEOUT_RESPUESTA)
-        if audio is None:
+
+        resuelto = threading.Event()
+        caja = {}
+
+        def desde_mic():
+            audio = self.captura.capturar_una_orden(timeout=TIMEOUT_RESPUESTA)
+            if resuelto.is_set():
+                return                              # la UI ya respondió: se descarta
+            txt = self.stt.transcribir(audio) if audio is not None else None
+            if not resuelto.is_set():
+                caja["fuente"] = "voz"
+                caja["texto"] = txt
+                resuelto.set()
+
+        hilo_mic = threading.Thread(target=desde_mic, name="preguntar-mic", daemon=True)
+        hilo_mic.start()
+
+        def desde_ui(texto_ui):
+            if not resuelto.is_set():
+                caja["fuente"] = "ui"
+                caja["texto"] = texto_ui
+                resuelto.set()
+
+        token = registrar_espera_entrada(desde_ui)
+        try:
+            resuelto.wait(timeout=TIMEOUT_RESPUESTA + 2)   # margen sobre el timeout del mic
+        finally:
+            cancelar_espera_entrada(token)
+
+        if not resuelto.is_set():
             print("[voz] sin respuesta (timeout)")
             return None
-        txt = self.stt.transcribir(audio)
-        print(f"[STT respuesta] {txt!r}")
-        return txt or None
+        if caja["fuente"] == "voz":
+            print(f"[STT respuesta] {caja['texto']!r}")
+        else:
+            print(f"[UI respuesta] {caja['texto']!r}")
+        return caja["texto"] or None
 
 
-def main():
+def calentar_motor(clasificar_fn, orden_de_prueba="hola"):
+    """E1 (Fase 4 · S1): precarga el modelo de clasificación ANTES de anunciar
+    'listo', para que el costo de la carga fría (~78 s en este equipo, medido:
+    ollama descarga el modelo tras `keep_alive` sin uso) caiga en el arranque y
+    no en la primera orden real de Gabriel. `keep_alive` ya estaba fijado a 60
+    min desde la Fase 1 (`router/clasificador.py`); lo que faltaba era FORZAR
+    la carga aquí, no solo evitar que se descargue después de la primera orden.
+    Devuelve la latencia medida (para reportarla)."""
+    print("Precargando el modelo de clasificación (evita la carga fría en la 1a orden)...")
+    _, lat = clasificar_fn(orden_de_prueba)
+    print(f"  modelo caliente en {lat:.1f} s.")
+    return lat
+
+
+def preparar_dependencias(cfg):
+    """Arma stt/tts/captura/fondo/clasificar_fn según la config. Micrófono
+    elegido y probado ANTES de cargar nada pesado (igual que antes de S4)."""
     from clasificador import clasificar   # import diferido (router / ollama)
-    cfg = cargar_config()
 
-    # Elegir micrófono y confirmar que capta ANTES de cargar nada pesado.
     device = elegir_dispositivo(cfg["device"])
     while True:
         pico = prueba_microfono(device)
@@ -153,9 +220,21 @@ def main():
     clasificar_fn = lambda c: clasificar(c, modelo="gemma3:4b")
     fondo = DelegadorFondo()   # delegación asíncrona: UNA tarea en fondo a la vez
 
+    calentar_motor(clasificar_fn)
+    return voz, stt, captura, fondo, clasificar_fn
+
+
+def ejecutar_bucle(voz, stt, captura, fondo, clasificar_fn, cfg):
+    """El loop de estados completo (IDLE→CAPTURANDO→PROCESANDO→despacho→IDLE).
+
+    Compartido letra por letra entre consola (`main`, sin ventana) y la UI
+    (`ui\\ventana.py`, con ventana): la UI observa vía `notificador.notificar`
+    sin cambiar en nada este código. Devuelve la lista de latencias medidas.
+    """
     print(f"\n=== Asistente de voz listo. Mantén {cfg['hotkey'].upper()} para hablar. "
           f"Ctrl+C para salir. ===\n")
-    tts.hablar("Asistente listo.")
+    voz.hablar("Asistente listo.")
+    notificar("idle", {})
 
     latencias = []
     try:
@@ -166,23 +245,40 @@ def main():
             n = anunciar_pendientes(voz)
             if n:
                 print(f"[proactivo] {n} anuncio(s) hablado(s)")
-            audio = captura.capturar_una_orden(timeout=INTERVALO_ANUNCIOS)
+                notificar("idle", {})   # de vuelta a IDLE tras anunciar
+
+            audio = captura.capturar_una_orden(
+                timeout=INTERVALO_ANUNCIOS,
+                on_inicio=lambda: notificar("capturando", {}))
             if audio is None:                              # sin presión: sigue en IDLE
                 continue
-            t0 = time.time()                               # tecla soltada -> empieza el reloj
-            import numpy as _np
-            _pico = float(_np.abs(audio).max()) if len(audio) else 0.0
-            print(f"\n[captura] {len(audio) / 16000:.1f} s, nivel {_pico:.2f}")
-            texto = stt.transcribir(audio)
-            print(f"[STT] {texto!r}")
-            if not es_valida(texto):
-                voz.hablar("No te entendí, repite por favor.")
+
+            # Ya hay una orden real (se presionó y soltó la hotkey): toma el turno
+            # de procesamiento. Solo UNA orden (voz O escrita desde la UI) a la vez;
+            # si la UI ya está procesando la suya, esta se avisa y se descarta (no
+            # se encola) — igual que "todavía estoy con la tarea anterior" del fondo.
+            if not PROCESANDO.acquire(blocking=False):
+                voz.hablar("Espera, estoy procesando otra orden.")
                 continue
-            print("[procesando la orden con gemma (~10 s)...]")
-            atender_voz(texto, texto, clasificar_fn, voz, fondo=fondo)
-            lat = time.time() - t0                         # -> fin de la respuesta hablada
-            latencias.append(lat)
-            print(f"[latencia total] {lat:.1f} s")
+            try:
+                t0 = time.time()                           # tecla soltada -> empieza el reloj
+                import numpy as _np
+                _pico = float(_np.abs(audio).max()) if len(audio) else 0.0
+                print(f"\n[captura] {len(audio) / 16000:.1f} s, nivel {_pico:.2f}")
+                texto = stt.transcribir(audio)
+                print(f"[STT] {texto!r}")
+                if not es_valida(texto):
+                    voz.hablar("No te entendí, repite por favor.")
+                    notificar("idle", {})
+                    continue
+                print("[procesando la orden con gemma (~10 s)...]")
+                atender_voz(texto, texto, clasificar_fn, voz, fondo=fondo)
+                lat = time.time() - t0                     # -> fin de la respuesta hablada
+                latencias.append(lat)
+                print(f"[latencia total] {lat:.1f} s")
+                notificar("idle", {})
+            finally:
+                PROCESANDO.release()
     except KeyboardInterrupt:
         print("\nSaliendo...")
     finally:
@@ -198,6 +294,21 @@ def main():
         if latencias:
             print(f"\nLatencia total por orden — p50: {statistics.median(latencias):.1f} s "
                   f"(n={len(latencias)}, min={min(latencias):.1f}, max={max(latencias):.1f})")
+    return latencias
+
+
+def main():
+    cfg = cargar_config()
+    voz, stt, captura, fondo, clasificar_fn = preparar_dependencias(cfg)
+
+    if cfg.get("ui"):
+        # Con ventana: pywebview toma el hilo principal; el bucle de voz corre
+        # en un hilo aparte (arrancado por `ui/ventana.py`) que llama a la MISMA
+        # `ejecutar_bucle` de aquí arriba — cero lógica duplicada.
+        from ventana import arrancar_con_ventana
+        arrancar_con_ventana(voz, stt, captura, fondo, clasificar_fn, cfg)
+    else:
+        ejecutar_bucle(voz, stt, captura, fondo, clasificar_fn, cfg)
 
 
 if __name__ == "__main__":

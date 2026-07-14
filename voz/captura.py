@@ -97,9 +97,14 @@ class CapturaPTT:
         if key == self._hotkey:
             self._presionada = False
 
-    def capturar_una_orden(self, timeout=None):
+    def capturar_una_orden(self, timeout=None, on_inicio=None):
         """Espera la presión de la hotkey (hasta `timeout` s), graba hasta soltarla y
-        devuelve el audio (numpy 16 kHz mono). None si vence el timeout sin presión."""
+        devuelve el audio (numpy 16 kHz mono). None si vence el timeout sin presión.
+
+        `on_inicio()` (opcional, Fase 4 · S1): se llama justo cuando arranca la
+        grabación (hotkey presionada) — hook de observabilidad para la UI (estado
+        'capturando'); por defecto None, comportamiento idéntico a antes.
+        """
         t0 = time.time()
         while not self._presionada:
             if timeout is not None and time.time() - t0 > timeout:
@@ -107,6 +112,8 @@ class CapturaPTT:
             time.sleep(0.02)
         self.ring.iniciar()
         self.sonidos.inicio()          # no bloqueante; el ring ya venía grabando
+        if on_inicio is not None:
+            on_inicio()
         while self._presionada:
             time.sleep(0.02)
         audio = self.ring.terminar()
