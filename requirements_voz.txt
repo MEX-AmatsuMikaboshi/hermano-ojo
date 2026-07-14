@@ -12,3 +12,4 @@ numpy
 jiwer              # cálculo de WER
 psutil             # RAM pico
 pynput             # hotkey global push-to-talk (F8), sin admin  (Fase 3 · S2)
+pywebview           # ventana de escritorio (backend edgechromium/WebView2)  (Fase 4 · S1)
