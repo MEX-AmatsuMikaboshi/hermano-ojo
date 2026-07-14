@@ -105,6 +105,11 @@ clasificación de la siguiente, ~39 s de gemma); queda cubierta por unitario (27
    aceptó y documentó como semántica del cierre (cancelar limpio + avisar), y el anuncio de
    fallo ahora dice "Se interrumpió por el cierre del asistente" en vez de "(sin resumen)".
 
+**Re-verificación en vivo del fix (3ª corrida):** el Ctrl+C cayó DURANTE la frase de respuesta
+(el peor caso — no llegó a imprimirse `[latencia total]`): sin traceback, aviso nuevo, anuncio
+del desenlace ("falló. Exception: Control request timeout: initialize" — el hijo murió en su
+arranque por el Ctrl+C) y cierre limpio. El criterio (d) queda ✅ con el motor TTS real.
+
 ## 5. Prohibiciones respetadas
 
 Sin wake word / UI / Kokoro / conversación LLM / permisos por voz. **No se tocó**
