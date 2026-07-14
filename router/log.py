@@ -10,10 +10,20 @@ Estados posibles (contrato con el CLI y la capa de voz):
   | delegada-en-fondo | delegada-rechazada-ocupado | anuncio        (Fase 3 · S3)
 """
 import json
+import threading
 from datetime import datetime
 from pathlib import Path
 
 from config import HISTORIAL
+
+# Fase 4 · S1 (hallazgo real, no introducido esta sesión): con la delegación
+# asíncrona (Fase 3 · S3), el hilo principal y el hilo de fondo pueden llamar a
+# `registrar()` casi al mismo tiempo sobre el MISMO archivo. Dos `open(...,"a")`
+# independientes escribiendo concurrentemente pueden entrelazar bytes en
+# Windows y corromper una línea JSON (visto en la validación: ~1 de cada 10
+# corridas de test_eventos.py rompía con `JSONDecodeError: Extra data`). Un
+# lock de proceso basta: todas las escrituras vienen de este mismo intérprete.
+_lock_escritura = threading.Lock()
 
 
 def registrar(texto, clasificacion_final, estado,
@@ -41,6 +51,7 @@ def registrar(texto, clasificacion_final, estado,
     if extra:
         entrada.update(extra)
     destino = Path(ruta) if ruta else HISTORIAL
-    with open(destino, "a", encoding="utf-8") as f:
-        f.write(json.dumps(entrada, ensure_ascii=False) + "\n")
+    with _lock_escritura:
+        with open(destino, "a", encoding="utf-8") as f:
+            f.write(json.dumps(entrada, ensure_ascii=False) + "\n")
     return entrada
