@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html>
+<head><title>Hermano Ojo</title></head>
+<body>
+<h1>Hermano Ojo (Fase 4 - Sesion 1, esqueleto sin estilo)</h1>
+
+<p>Estado actual: <b><span id="estado">arrancando</span></b></p>
+
+<fieldset>
+  <legend>Gate (Confirmar/Cancelar)</legend>
+  <button onclick="confirmarGate()">Confirmar</button>
+  <button onclick="cancelarGate()">Cancelar</button>
+</fieldset>
+
+<fieldset>
+  <legend>Responder aclaracion</legend>
+  <input id="campoClarif" type="text" size="40">
+  <button onclick="enviarClarificacion()">Responder</button>
+</fieldset>
+
+<fieldset>
+  <legend>Orden escrita</legend>
+  <input id="campoOrden" type="text" size="40">
+  <button onclick="enviarOrdenEscrita()">Enviar orden</button>
+</fieldset>
+
+<h3>Feed (mas reciente abajo)</h3>
+<pre id="feed" style="border:1px solid black; height:300px; overflow-y:scroll;"></pre>
+
+<script>
+function agregarFeed(linea) {
+  var f = document.getElementById('feed');
+  f.textContent += linea + "\n";
+  f.scrollTop = f.scrollHeight;
+}
+
+function _recibirEvento(ev) {
+  var tipo = ev.tipo;
+  var datos = ev.datos || {};
+  document.getElementById('estado').textContent = tipo;
+  if (tipo === 'habla') agregarFeed('[asistente] ' + datos.texto);
+  else if (tipo === 'procesando') agregarFeed('[tu] ' + (datos.transcripcion_cruda || datos.comando || ''));
+  else if (tipo === 'gateado') agregarFeed('[GATE] ' + datos.pregunta);
+  else if (tipo === 'clarificacion') agregarFeed('[CLARIFICACION] ' + datos.pregunta);
+  else if (tipo === 'tarea_en_fondo') agregarFeed('[fondo] ' + datos.descripcion);
+  else if (tipo === 'anuncio') agregarFeed('[proactivo] ' + datos.mensaje);
+  else if (tipo === 'mensaje') agregarFeed('[!] ' + datos.texto);
+  else agregarFeed('[estado -> ' + tipo + ']');
+}
+window._recibirEvento = _recibirEvento;
+
+function confirmarGate() { window.pywebview.api.responder_gate('confirmo'); }
+function cancelarGate() { window.pywebview.api.responder_gate('cancelar'); }
+
+function enviarClarificacion() {
+  var campo = document.getElementById('campoClarif');
+  window.pywebview.api.responder_clarificacion(campo.value);
+  campo.value = '';
+}
+
+function enviarOrdenEscrita() {
+  var campo = document.getElementById('campoOrden');
+  window.pywebview.api.enviar_orden(campo.value);
+  campo.value = '';
+}
+</script>
+</body>
+</html>
