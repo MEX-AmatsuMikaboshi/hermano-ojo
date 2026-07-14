@@ -271,20 +271,30 @@ for resp, estado_esp, lanza in [("confirmo", "delegada-en-fondo", True),
               f"gate claude_code resp={resp!r} -> {estado_esp}, lanza_fondo={lanza}")
 
 
-# --- 7. TTS resiliente al Ctrl+C (bug real del cierre, corrida en vivo) ------
-print("\n== 7. TTS RESILIENTE (motor pegado / Ctrl+C a media frase) ==")
-from tts import VozTTS
+# --- 7. TTS: resiliente al Ctrl+C Y sin fallos silenciosos -------------------
+# Bug S3-a: Ctrl+C a media frase dejaba el motor pyttsx3 'pegado'.
+# Bug S3-b (adenda): SAPI reproducía por SU PROPIA salida (bocinas muteadas) y no
+# por el default -> ahora hablar() sintetiza a WAV, VERIFICA duración > 0 y
+# reproduce por sounddevice; si la síntesis sale vacía levanta SintesisVacia.
+print("\n== 7. TTS (anti-silencio + resiliente al Ctrl+C) ==")
+from tts import VozTTS, SintesisVacia
+import numpy as np
+import soundfile as sf
 
 
 class MotorFalso:
-    """Simula el motor pyttsx3: puede llegar 'pegado' o interrumpirse a media frase."""
-    def __init__(self, fallas=0, interrumpe=False):
-        self.dicho = []; self.fallas = fallas; self.interrumpe = interrumpe
-        self.end_loops = 0
+    """Simula pyttsx3: sintetiza a archivo; puede llegar 'pegado', interrumpirse
+    o fallar en silencio (no escribir / escribir un WAV vacío)."""
+    def __init__(self, fallas=0, interrumpe=False, escribe=True, vacio=False):
+        self.fallas = fallas; self.interrumpe = interrumpe
+        self.escribe = escribe; self.vacio = vacio
+        self.saves = []; self.end_loops = 0; self._pendiente = None
 
     def getProperty(self, k): return []
     def setProperty(self, k, v): pass
-    def say(self, t): self.dicho.append(t)
+
+    def save_to_file(self, texto, ruta):
+        self.saves.append(texto); self._pendiente = ruta
 
     def runAndWait(self):
         if self.interrumpe:
@@ -293,21 +303,48 @@ class MotorFalso:
         if self.fallas:
             self.fallas -= 1
             raise RuntimeError("run loop already started")
+        if self._pendiente and self.escribe:
+            n = 0 if self.vacio else 800
+            sf.write(self._pendiente, np.full(n, 0.1, dtype=np.float32), 16000)
+        self._pendiente = None
 
     def endLoop(self): self.end_loops += 1
 
 
-m = MotorFalso(fallas=1)          # motor pegado por una interrupción previa
-VozTTS(motor_fn=lambda: m).hablar("hola")
-check(m.end_loops == 1 and m.dicho == ["hola", "hola"],
-      "motor pegado ('run loop already started') -> endLoop + reintento, no crashea")
+def tts_con(motor, device=None):
+    reproducciones = []
+    t = VozTTS(device=device, motor_fn=lambda: motor,
+               reproducir_fn=lambda a, sr, d: reproducciones.append((len(a), sr, d)))
+    return t, reproducciones
 
-m2 = MotorFalso(interrumpe=True)  # Ctrl+C mientras habla
+
+t, rep = tts_con(MotorFalso(), device=7)
+t.hablar("hola")
+check(rep == [(800, 16000, 7)],
+      "hablar(): sintetiza, VERIFICA audio > 0 y reproduce por el device configurado")
+
+t, rep = tts_con(MotorFalso(fallas=1))       # motor pegado por interrupción previa
+t.hablar("hola")
+check(t._motor_fn().end_loops == 1 and len(rep) == 1 and rep[0][0] > 0,
+      "motor pegado ('run loop already started') -> endLoop + reintento, sí suena")
+
+m2 = MotorFalso(interrumpe=True)             # Ctrl+C a media síntesis
+t, rep = tts_con(m2)
 try:
-    VozTTS(motor_fn=lambda: m2).hablar("adios")
+    t.hablar("adios")
     check(False, "Ctrl+C a media frase debe propagarse")
 except KeyboardInterrupt:
-    check(m2.end_loops == 1, "Ctrl+C a media frase -> endLoop ANTES de propagar (motor no queda pegado)")
+    check(m2.end_loops == 1 and rep == [],
+          "Ctrl+C a media frase -> endLoop ANTES de propagar; no reproduce a medias")
+
+for kw, caso in [({"escribe": False}, "no escribe el WAV"),
+                 ({"vacio": True}, "escribe un WAV de 0 muestras")]:
+    t, rep = tts_con(MotorFalso(**kw))
+    try:
+        t.hablar("frase")
+        check(False, f"síntesis que {caso} debía levantar SintesisVacia")
+    except SintesisVacia:
+        check(rep == [], f"síntesis que {caso} -> SintesisVacia (ya NO falla en silencio)")
 
 # Mensajes de fallo del fondo: interrupción por cierre y motivo vacío
 with tempfile.TemporaryDirectory() as td:

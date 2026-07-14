@@ -2,5 +2,6 @@
   "hotkey": "f8",
   "preroll_s": 0.5,
   "device": null,
-  "_nota": "hotkey = tecla push-to-talk (nombre pynput, p.ej. f8). preroll_s = segundos de audio antes de la presión. device = índice de micrófono (null = por defecto del sistema; usa el micrófono integrado)."
+  "device_salida": null,
+  "_nota": "hotkey = tecla push-to-talk (nombre pynput, p.ej. f8). preroll_s = segundos de audio antes de la presión. device = índice de micrófono (null = por defecto del sistema; usa el micrófono integrado). device_salida = índice de salida para la VOZ del asistente (null = default del sistema, el mismo canal que los pitidos; NO usa la salida propia de SAPI, que puede apuntar a otro dispositivo)."
 }

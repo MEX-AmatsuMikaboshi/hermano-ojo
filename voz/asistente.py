@@ -42,7 +42,7 @@ CONFIG = Path(__file__).parent / "config_voz.json"
 
 
 def cargar_config():
-    cfg = {"hotkey": "f8", "preroll_s": 0.5, "device": None}
+    cfg = {"hotkey": "f8", "preroll_s": 0.5, "device": None, "device_salida": None}
     if CONFIG.exists():
         try:
             cfg.update({k: v for k, v in json.loads(CONFIG.read_text(encoding="utf-8")).items()
@@ -141,7 +141,11 @@ def main():
 
     print("\nCargando STT faster-whisper small (una vez)...")
     stt = STT("small")
-    tts = VozTTS()
+    # La voz sale por sounddevice (device_salida; null = default del sistema, el
+    # mismo canal que los pitidos) — NUNCA por la salida propia de SAPI (adenda S3).
+    tts = VozTTS(device=cfg["device_salida"])
+    print(f"[audio] salida de la voz: "
+          f"{'default del sistema' if cfg['device_salida'] is None else cfg['device_salida']}")
     captura = CapturaPTT(preroll_s=cfg["preroll_s"], hotkey=cfg["hotkey"],
                          device=device, sonidos=Sonidos())
     captura.iniciar_stream()

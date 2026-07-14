@@ -110,6 +110,32 @@ clasificación de la siguiente, ~39 s de gemma); queda cubierta por unitario (27
 del desenlace ("falló. Exception: Control request timeout: initialize" — el hijo murió en su
 arranque por el Ctrl+C) y cierre limpio. El criterio (d) queda ✅ con el motor TTS real.
 
+## Adenda (13/07/2026, post-cierre): la voz nunca se oyó — causa raíz y arreglo
+
+**Síntoma:** Gabriel no oía NINGUNA salida de voz; toda la validación en vivo se confirmó
+por consola. **Diagnóstico aislado:** Sabina instalada ✓, síntesis a WAV ✓ (2.53 s),
+volumen del motor 1.0 ✓ — pero en la prueba de oído A/B solo se oyó el pitido
+(sounddevice→default), no la voz que "salió" por el mismo default.
+
+**Causa raíz (verificada con `SpVoice.AudioOutput`):** SAPI tiene su PROPIA salida de
+audio, independiente del default de Windows. En esta laptop apuntaba a
+`Speakers / Headphones (Realtek Audio)` — que Gabriel mantiene con el volumen en 0 —
+mientras el default del sistema (y los pitidos) era el headset bluetooth JBL. La voz
+sonó siempre en un dispositivo muteado: fallo 100 % silencioso, indetectable por
+excepciones. (El fix de `endLoop` de esta sesión NO fue la causa: el diff S2→S3 no
+cambia el enrutamiento y el bug existía ya con el `tts.py` de la S2.)
+
+**Arreglo (`voz/tts.py`):** `hablar()` ya no reproduce con SAPI: sintetiza a WAV
+(`save_to_file`), **verifica que el audio existe y dura > 0** (levanta `SintesisVacia`
+si no — el TTS ya no puede fallar en silencio) y reproduce con sounddevice por
+`device_salida` (config_voz.json; `null` = default del sistema, el MISMO canal que los
+pitidos). Sigue bloqueante (canal único) y conserva la resiliencia al Ctrl+C.
+**Tests:** 5 checks nuevos en `test_eventos.py` (reproduce por el device configurado;
+motor pegado reintenta y suena; Ctrl+C no reproduce a medias; síntesis sin WAV o con
+WAV vacío → `SintesisVacia`). 7/7 suites verdes.
+**Validación de oído (Gabriel):** smoke por la ruta nueva audible ✓ y orden completa en
+`asistente.py` con respuesta hablada y anuncio de fondo audibles ✓.
+
 ## 5. Prohibiciones respetadas
 
 Sin wake word / UI / Kokoro / conversación LLM / permisos por voz. **No se tocó**
