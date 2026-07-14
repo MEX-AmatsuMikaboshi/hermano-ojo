@@ -12,10 +12,13 @@ vez (concurrencia acotada por decisión del brief):
   - Si el delegado intenta salir del sandbox o usar red, el callback de permisos
     DENIEGA como siempre (la política NO cambia) y ADEMÁS publica
     `acceso_denegado_delegado` vía el hook `al_denegar` de `delegado.delegar`.
-  - Cierre limpio = ESPERAR: `esperar()` hace join del hilo. Se eligió esperar y
-    no cancelar por ser lo más simple y no dejar trabajo a medias; la espera es
-    finita porque `delegar()` ya está acotado por su timeout (180 s). El hilo es
-    daemon como red de seguridad (un kill duro no deja el proceso colgado).
+  - Cierre limpio (semántica REAL, vista en vivo): con Ctrl+C, Windows manda la
+    señal a TODOS los procesos de la consola, incluido el CLI delegado — la tarea
+    en fondo casi siempre muere ahí mismo (exit 3221225786). `esperar()` hace join
+    del hilo, que termina rápido con delegada-error, y el desenlace se ANUNCIA
+    antes de cerrar. Es "cancelar limpiamente y avisar", no "terminar la tarea";
+    si el hijo sobreviviera, el join queda acotado por el timeout de `delegar`
+    (180 s). El hilo es daemon como red de seguridad.
 
 Las órdenes locales (file_op/system) del loop principal siguen ejecutándose
 mientras el delegado trabaja: solo la delegación está acotada a una.
@@ -112,8 +115,15 @@ class DelegadorFondo:
                     f"Ya terminé la tarea que me encargaste: {tarea}. {primera_frase(rd.resumen)}",
                     datos={"orden": comando, "resumen": rd.resumen, "detalles": rd.detalles})
             else:
+                motivo = primera_frase(rd.resumen)
+                if "3221225786" in (rd.resumen or ""):
+                    # STATUS_CONTROL_C_EXIT: el Ctrl+C de la consola alcanzó al proceso
+                    # delegado (Windows lo manda a todo el grupo). Visto en vivo (S3).
+                    motivo = "Se interrumpió por el cierre del asistente."
+                elif not motivo or motivo == "(sin resumen)":
+                    motivo = "No alcanzó a decirme el motivo."
                 self._publicar(
                     "tarea_fallida",
-                    f"Te aviso: la tarea '{tarea}' falló. {primera_frase(rd.resumen)}",
+                    f"Te aviso: la tarea '{tarea}' falló. {motivo}",
                     datos={"orden": comando, "motivo": rd.resumen, "detalles": rd.detalles})
             self.descripcion = None

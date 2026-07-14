@@ -13,8 +13,11 @@ Un solo canal de audio: mientras suena el TTS no hay captura. La voz se SUMA a l
 observabilidad de consola, no la sustituye. El router (clasificador → capa → gate →
 ejecutores/delegado) se reutiliza intacto vía `orquestador.atender_voz`.
 
-Cierre (decidido por simplicidad): si hay tarea en fondo al salir, se AVISA y se
-ESPERA a que termine (acotado por el timeout de delegar, 180 s); no se cancela.
+Cierre (semántica real, validada en vivo): el Ctrl+C de la consola llega TAMBIÉN al
+proceso delegado (Windows lo manda a todo el grupo de la consola), así que la tarea
+en fondo casi siempre se interrumpe ahí mismo. El asistente AVISA, espera el hilo
+(rápido; acotado por el timeout de delegar si el hijo sobreviviera) y ANUNCIA cómo
+quedó la tarea antes de cerrarse: cancelación limpia y avisada, no silenciosa.
 
 Uso:  cd voz && python asistente.py       (mantén F8 para hablar; Ctrl+C para salir)
 """
@@ -180,10 +183,11 @@ def main():
         print("\nSaliendo...")
     finally:
         if fondo.ocupado():
-            # Cierre limpio decidido: avisar y ESPERAR (delegar ya acota a 180 s).
-            print(f"[cierre] tarea en fondo aún corriendo: {fondo.descripcion!r}; "
-                  f"espero a que termine (máximo ~3 min)...")
-            voz.hablar("Espera, aún tengo una tarea en fondo. La termino y me cierro.")
+            # Cierre limpio: avisar, esperar el hilo (el Ctrl+C suele haber matado ya
+            # al delegado hijo) y anunciar el desenlace antes de cerrar.
+            print(f"[cierre] tarea en fondo: {fondo.descripcion!r}; "
+                  f"espero el desenlace y lo anuncio...")
+            voz.hablar("Espera, tenía una tarea en fondo. Te digo cómo quedó y me cierro.")
             fondo.esperar()
             anunciar_pendientes(voz)   # anunciar el desenlace antes de cerrar
         captura.cerrar()

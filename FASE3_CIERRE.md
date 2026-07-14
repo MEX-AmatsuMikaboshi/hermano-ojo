@@ -35,9 +35,11 @@
   delegación síncrona 71 s → **en S3 la delegación responde de inmediato** (el SDK ya no
   bloquea el loop; el resultado llega como anuncio).
 - **Tests al cierre: 7/7 suites verdes, 0 regresiones** — riesgo 12/12 FN, trampa 13,
-  ejecutor 32, delegado 31, sistema 25, voz 18, eventos 27.
-- **Validación en vivo S3 (a–e): PENDIENTE con Gabriel** (checklist en `FASE3_SESION3.md`);
-  el tag `fase3-cierre` se pone al completarla.
+  ejecutor 32, delegado 31, sistema 25, voz 18, eventos 31.
+- **Validación en vivo S3 (a–e): HECHA con Gabriel** (números en `FASE3_SESION3.md`):
+  a/b/c/e ✅ directo; d destapó 2 bugs reales del cierre (TTS pegado por Ctrl+C; el Ctrl+C
+  de consola mata al delegado hijo) — corregidos/documentados con unitarios nuevos.
+  8 anuncios proactivos hablados en vivo, siempre en IDLE, nunca encima de una orden.
 
 ## 3. Diferidos (con destino explícito)
 

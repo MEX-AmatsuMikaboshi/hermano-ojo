@@ -271,6 +271,64 @@ for resp, estado_esp, lanza in [("confirmo", "delegada-en-fondo", True),
               f"gate claude_code resp={resp!r} -> {estado_esp}, lanza_fondo={lanza}")
 
 
+# --- 7. TTS resiliente al Ctrl+C (bug real del cierre, corrida en vivo) ------
+print("\n== 7. TTS RESILIENTE (motor pegado / Ctrl+C a media frase) ==")
+from tts import VozTTS
+
+
+class MotorFalso:
+    """Simula el motor pyttsx3: puede llegar 'pegado' o interrumpirse a media frase."""
+    def __init__(self, fallas=0, interrumpe=False):
+        self.dicho = []; self.fallas = fallas; self.interrumpe = interrumpe
+        self.end_loops = 0
+
+    def getProperty(self, k): return []
+    def setProperty(self, k, v): pass
+    def say(self, t): self.dicho.append(t)
+
+    def runAndWait(self):
+        if self.interrumpe:
+            self.interrumpe = False
+            raise KeyboardInterrupt()
+        if self.fallas:
+            self.fallas -= 1
+            raise RuntimeError("run loop already started")
+
+    def endLoop(self): self.end_loops += 1
+
+
+m = MotorFalso(fallas=1)          # motor pegado por una interrupción previa
+VozTTS(motor_fn=lambda: m).hablar("hola")
+check(m.end_loops == 1 and m.dicho == ["hola", "hola"],
+      "motor pegado ('run loop already started') -> endLoop + reintento, no crashea")
+
+m2 = MotorFalso(interrumpe=True)  # Ctrl+C mientras habla
+try:
+    VozTTS(motor_fn=lambda: m2).hablar("adios")
+    check(False, "Ctrl+C a media frase debe propagarse")
+except KeyboardInterrupt:
+    check(m2.end_loops == 1, "Ctrl+C a media frase -> endLoop ANTES de propagar (motor no queda pegado)")
+
+# Mensajes de fallo del fondo: interrupción por cierre y motivo vacío
+with tempfile.TemporaryDirectory() as td:
+    hist = Path(td) / "h.jsonl"; cola = queue.Queue()
+    pub = lambda t, msg, datos=None: eventos.publicar(t, msg, datos, cola=cola)
+    for resumen, esperado in [
+        ("Command failed with exit code 3221225786 (exit code: 3221225786)",
+         "Se interrumpió por el cierre"),
+        ("(sin resumen)", "No alcanzó a decirme el motivo"),
+    ]:
+        f = DelegadorFondo(
+            delegar_fn=lambda o, cwd=None, permitidos=None, al_denegar=None, r=resumen:
+                ResultadoDelegado(False, "delegada-error", r, {}),
+            publicar_fn=pub)
+        f.lanzar(clas(), "tarea x", Path(td), [Path(td)], historial=hist)
+        f.esperar()
+        ev = eventos.drenar(cola=cola)[0]
+        check(esperado in ev["mensaje_hablable"],
+              f"fallo con resumen {resumen[:24]!r} -> anuncio dice {esperado!r}")
+
+
 # --- Veredicto -------------------------------------------------------------
 print("\n" + "=" * 60)
 if fallos:
