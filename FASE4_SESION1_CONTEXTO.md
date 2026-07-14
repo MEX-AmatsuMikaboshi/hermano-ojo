@@ -1,8 +1,11 @@
-# Contexto rápido — Fase 4 · Sesión 1 (EN CURSO, aún sin código)
+# Contexto rápido — Fase 4 · Sesión 1
 
-> Archivo ligero para retomar. El código real y `FASE3_CIERRE.md` +
-> `HANDOFF_hermano-ojo_fase4.md` (en `C:\Proyectos\`) son la fuente de verdad
-> completa; esto es solo un puntero rápido de "dónde nos quedamos".
+> **SUPERADO: la sesión se completó.** Ver `FASE4_SESION1.md` (reporte
+> completo con números reales) — este archivo queda solo como snapshot del
+> research inicial (arranque de la sesión), no como estado actual.
+
+---
+### (histórico, snapshot de arranque de la sesión — ya no vigente como estado)
 
 ## Qué se está construyendo
 
