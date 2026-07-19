@@ -25,9 +25,11 @@ en fondo casi siempre se interrumpe ahí mismo. El asistente AVISA, espera el hi
 (rápido; acotado por el timeout de delegar si el hijo sobreviviera) y ANUNCIA cómo
 quedó la tarea antes de cerrarse: cancelación limpia y avisada, no silenciosa.
 
-Uso:  cd voz && python asistente.py       (mantén F8 para hablar; Ctrl+C para salir)
-      config_voz.json: "ui": true         (abre la ventana; Sesión 1, sin estética)
+Uso:  python voz\\asistente.py            (solo voz; mantén F8, Ctrl+C para salir)
+      python voz\\asistente.py --ui       (voz + ventana pywebview, Sesión 1)
+      config_voz.json: "ui": true         (equivalente al flag, fijado por config)
 """
+import argparse
 import os
 os.environ.setdefault("HO_PROMPT_VERSION", "v2")
 import json
@@ -298,7 +300,16 @@ def ejecutar_bucle(voz, stt, captura, fondo, clasificar_fn, cfg):
 
 
 def main():
+    ap = argparse.ArgumentParser(
+        description="Hermano Ojo — asistente de voz push-to-talk (F8).")
+    ap.add_argument("--ui", action="store_true",
+                    help="abre la ventana pywebview además de la voz "
+                         "(equivale a \"ui\": true en config_voz.json)")
+    args = ap.parse_args()
+
     cfg = cargar_config()
+    if args.ui:
+        cfg["ui"] = True
     voz, stt, captura, fondo, clasificar_fn = preparar_dependencias(cfg)
 
     if cfg.get("ui"):

@@ -168,7 +168,7 @@ construye sin excepciones antes de pedirle a Gabriel que la abra de verdad.
 
 ### Smoke manual guiado — **PENDIENTE, para Gabriel**
 
-Con `config_voz.json: "ui": true` y `cd voz && python asistente.py`:
+Con `python voz\asistente.py --ui` (o `config_voz.json: "ui": true`):
 
 | # | Cómo forzar el estado | Qué debe verse en la ventana |
 |---|---|---|
@@ -216,3 +216,28 @@ usarse (research en §1).
 - Validación en vivo del smoke guiado (§6) con Gabriel — **bloqueante para dar
   por cerrada esta sesión del todo**, aunque el código y los tests ya están
   completos y en verde.
+
+## 10. Adenda 19/07/2026 — corrección post-sesión (Claude Cowork)
+
+**Hallazgo.** La validación en vivo de Gabriel (que reportó: `--ui` ignorado,
+`python -m ui.app` abría ventana sin voz, y modo debug de pywebview encendido)
+se hizo SIN QUERER sobre los restos de la sesión de Codex descartada
+(`ui/app.py`, `ui/bridge.py`, `ui/__init__.py` y un `FASE4_SESION1.md`
+distinto), que seguían sueltos en el árbol local. Además la copia local estaba
+4 commits atrás de `origin/main`: la Sesión 1 real (este documento,
+`ui/puente.py`, `ui/ventana.py`) nunca se había bajado. De los 3 síntomas,
+2 no existían en la versión real (no hay `ui/app.py`; el debug nunca estuvo
+encendido en `ui/ventana.py`).
+
+**Acciones (Claude Cowork, autorizado por Gabriel como escritor):**
+
+1. Árbol local sincronizado a `fe69f4b`; restos de Codex respaldados fuera
+   del repo y eliminados.
+2. Corrección real aplicada: `voz/asistente.py` ahora acepta `--ui` vía
+   argparse (equivale a `"ui": true` en `config_voz.json`; el flag fuerza la
+   ventana, sin flag manda la config). `--help` funciona.
+3. Regresión: `ui/test_ui.py` PASS completo (estados, orden escrita, gate por
+   clic/voz, clarificación, resiliencia, arranque sin ventana).
+
+**Arranque para el smoke:** `python voz\asistente.py --ui` desde la raíz del
+repo.
